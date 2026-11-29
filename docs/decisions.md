@@ -13,7 +13,7 @@
 > **格式固定五段**（缺一不可）：
 > **背景 → 方案对比 → 决定 → 代价（明确写下放弃了什么）→ 触发重审的条件**
 
-**最后更新**：2026-11-22 · 共 63 条
+**最后更新**：2026-11-29 · 共 64 条
 
 ---
 
@@ -84,6 +84,7 @@
 | [61](#61-过程笔记独立成库公开仓库只留交付物) | 过程笔记放哪 | **独立本地仓库** + 从历史删除 + 引用降级为纯文本 | 2026-11-21 |
 | [62](#62-ai-协作约定拆成公开-agentsmd--本地-copilot-instructions) | AI 约定放哪 | **公开 `AGENTS.md`（约定）+ 本地 `copilot-instructions.md`（本机偏好）**，两者不重复 | 2026-11-22 |
 | [63](#63-五道门的命令只定义在-scriptscheckpy) | 质量门命令放哪 | **唯一入口 `scripts/check.py`**，CI 与文档只调用；`ci.yml` 出现裸命令会红 | 2026-11-22 |
+| [64](#64-单人开发不做-pr强制点从服务端分支保护搬到本地-pre-push-hook) | 单人项目要不要走 PR | **不走**：直接推 `main`，强制点搬到本地 `pre-push` hook（红则拒推） | 2026-11-29 |
 
 ---
 
@@ -1084,6 +1085,18 @@
 | **决定** | **D**。`scripts/check.py` 里 `GATES` 是唯一清单（`format` / `lint` / `mypy` / `pyright` / `test`），位置参数可只跑一道（CI 用）；无参数时逐道跑、前一道红就停、回显真实命令与退出码。CI 保留 5 个 step，每个 step 只是 `uv run python scripts/check.py <gate>`。新增守卫 `test_ci_runs_gate_script_not_bare_commands`：`ci.yml` 里出现 `ruff format` / `uv run mypy` / `pytest` 等裸命令就红。 |
 | **代价** ⚠️ | ① **多一层间接**：看 CI 日志时先看到脚本的 `ok/FAIL` 行，再看到工具原始输出（顺序是「工具输出 → 脚本判定行」）<br>② **每道门多一次进程启动 + 一次 `uv run` 解析**（📎 实测五道合计 ≪ 1 s，相对 `pyright` 8.4 s / `test` 16.0 s 可忽略）<br>③ 守卫扫的是 `ci.yml` **文本**，不是 YAML 结构 —— 换个写法（例如 `run: uv run python scripts/check.py ${{ inputs.gate }}`）它不会报，需要时再升级<br>④ 文档里仍会出现**门的名字**（`format` / `lint` …）与**判据**（「0 diff」），这些是同一事实的弱副本 —— 靠 `--list` 与守卫兜底，不追求零副本 |
 | **重审条件** | ① CI 换成矩阵 / 可复用 workflow，需要按门并行 → 可改为「一个 job 一个门」，脚本仍是唯一命令源<br>② 门数超出 5（例如加 `alembic check`、`docker build`）→ 重新评估是否仍适合单脚本，或按「本地门 / CI 门」分层<br>③ 出现第二个消费方（本地 pre-push hook、编辑器任务）→ 脚本正好复用，但需补「哪些门允许跳过」的语义 |
+
+---
+
+## 64. 单人开发不做 PR：强制点从服务端分支保护搬到本地 pre-push hook
+
+| 项 | 内容 |
+|---|---|
+| **背景** | `main` 曾开分支保护（要求走 PR + `quality-gate` 必过），并用 **Squash and merge** 合并。用起来发现三层摩擦叠一起：① 每个小改动都要开 PR；② PR 正文要按模板逐项判断；③ **squash 生成新 sha，本地分支与 `main` 永久分叉** —— 每轮 pull/push 都要 merge 或 `reset --hard`（📎 2026-11-29 实际卡在一个未完成的 merge 里：`All conflicts fixed but you are still merging`，本地 2 个 commit 与远端 squash 版内容逐字节一致但 sha 不同）。而 PR 的独占价值只剩「CI 绿才能合」这一个强制 —— 记录价值已被 [DEVLOG.md](DEVLOG.md)（动机 + 证据 + 编号）覆盖，评审价值在单人项目下为零。 |
+| **方案对比** | **A 关掉「Require a pull request」，直接推 `main`**：零流程、历史线性、永不分叉；但失去服务端强制<br>**B 保留 PR，改用 Rebase and merge**：历史线性、保留 PR 记录；仍要开 PR + 填模板，等 CI<br>**C 保留 PR + `gh` CLI 自动化**：少点几下；要装工具、仍等 CI、squash 仍分叉<br>**D A + 本地 `pre-push` hook 跑五道门**：日常只剩 `commit → push` 两步；强制点等价且**更快**（不排队 CI）；代价是 hook 可绕过、可忘装 |
+| **决定** | **D**。① GitHub 上关掉 `main` 的 "Require a pull request before merging"；② 新增 `scripts/git-hooks/pre-push`：跑 `scripts/check.py`，红则退出码 1 拒绝推送，`SKIP_GATES=1` 可绕过；安装 `git config core.hooksPath scripts/git-hooks`（一条命令，换机器不漏，hook 本身进版本库）；③ **`.gitattributes` 加 `*.sh text eol=lf`** —— `core.autocrlf=true` 时若不声明，hook 检出即变 CRLF，git 用 sh 执行时报 `/bin/sh^M: bad interpreter`（这是 hook 静默失效最常见的原因，📎 本项目 `core.autocrlf=true`）；④ 大改动（跨模块 / 改接口 / 想留评审记录）仍可开 PR，模板保留。 |
+| **代价** ⚠️ | ① **忘装 hook = 没有强制**：新克隆 / 换机器必须先跑那条 `git config`，否则退化成「CI 红了才知道」（CI 仍在 `main` 上跑，只是不阻止合并）<br>② **每次 push 多约 18 s**（五道门实测 ~18 s，其中 `test` 14 s）—— 高频小提交时会感知<br>③ **可被 `--no-verify` / `SKIP_GATES=1` 绕过**：它是自律工具，不是强制<br>④ **`main` 上可能出现红提交**：以前被分支保护挡住，现在能推上去再修 —— 靠「CI 在 main 上跑作为事后告警」兜底，不追求阻止<br>⑤ 面试官看不到 PR 评审记录，只能看到 commit 规范 + `DEVLOG` + CI 状态 |
+| **重审条件** | ① 出现第二个贡献者 / 需要异步评审 → 恢复分支保护 + PR 流程<br>② 需要对外发布、要求 `main` 永远可发布 → 恢复「必须走 PR」<br>③ push 频率高到 18 s 成为真痛点 → 按[决策 63](#63-五道门的命令只定义在-scriptscheckpy)的重审条件③给 hook 分层（本地只跑 `format/lint/mypy/pyright`，`test` 交 CI）<br>④ GitHub 支持「直接 push 到 main 也强制 status check」→ 去掉 hook，回归服务端强制 |
 
 ---
 

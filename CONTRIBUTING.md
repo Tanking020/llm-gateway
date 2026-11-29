@@ -63,9 +63,13 @@ uv run python scripts/check.py test      # 只跑一道：format / lint / mypy /
 | 提交后 | `git --no-pager show --stat HEAD` 核对：**信息说的改动必须真的在里面** |
 | 分支 | `feat/xxx` / `fix/xxx` / `chore/xxx` / `docs/xxx` |
 
-> ⚠️ 当前是**单人开发**，但 `main` 已开分支保护（📎 实测 `git push origin main` → **GH013 拒绝**）：
-> **只能走 PR**，且 `quality-gate` 必须绿才能合。
-> 流程：`feat/xxx` 分支 → push → 开 PR（正文按 [.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md) 填）→ CI 绿 → merge。
+> 当前是**单人开发**，日常**直接推 `main`**。强制点在本地 —— 由[决策 64](docs/decisions.md) 定为 **pre-push hook**：
+> `git push` 前自动跑五道门，有红就拒绝推送。
+>
+> **装 hook（每台新机器一次）**：`git config core.hooksPath scripts/git-hooks`
+> 临时绕过：`SKIP_GATES=1 git push`（只在明确知道在干什么时用，比如只改注释）。
+>
+> 大改动（跨模块 / 改接口 / 想留评审记录）仍可开 PR：`feat/xxx` 分支 → PR → 正文按 [.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md) 填。
 
 ## 4. 代码约定
 
@@ -192,12 +196,14 @@ uv run alembic downgrade base && uv run alembic upgrade head
 - 打印 / 探针脚本**只打印白名单字段**，绝不 `print(pydantic 对象)`（`repr` 会吐出全部字段，含密钥）。
 - 危险命令先确认再执行：`git reset --hard`、`git clean -fd`、删除 `.venv`、`docker system prune`。
 
-## 8. Pull Request
+## 8. Pull Request（**可选**，只用于大改动）
 
-- 标题与提交信息同规范（Conventional Commits）。
+> 日常小改动**不需要开 PR** —— 直接推 `main`，`pre-push` hook 会把关（[决策 64](docs/decisions.md)）。
+> 只有「跨模块 / 改接口 / 想留评审记录」时才走这条流程。
+
+- 标题与提交信息同规范（Conventional Commits）。⚠️ **标题必须改**：本仓库若用 Squash and merge，**PR 标题会变成 `main` 上的 commit 标题**（📎 PR #5/#6 用了 GitHub 默认的分支名，`main` 历史因此出现两条同名 commit）。
 - **正文按 [.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md) 填**。模板里每个勾选项都以【判据】开头：
   **勾 = 我按判据判定过（判据不成立也勾，写 N/A）；不勾 = 我没判。** 这样一个框都不会出现「留空是没做还是不需要」的歧义。
-- 提交前自查：五道质量门全绿、`git status` 无多余文件、文档已按 §6 更新。
 - CI（`.github/workflows/ci.yml`）会在 push 与 PR 上跑：`uv sync --locked` → 五道门（每道门一个 step，都调 `scripts/check.py`）。
   **`--locked` 是刻意的**：它断言 `uv.lock` 与 `pyproject.toml` 同步 —— 改了依赖却忘了 `uv lock`，CI 立刻红。
 

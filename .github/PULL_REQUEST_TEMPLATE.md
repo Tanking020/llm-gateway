@@ -1,6 +1,9 @@
 <details>
 <summary><b>怎么填（点开，30 秒）</b></summary>
 
+> **日常小改动不需要开 PR** —— 直接推 `main`，`pre-push` hook 会把关（决策 64）。
+> **这份模板只用于大改动**：跨模块 / 改接口 / 想留评审记录。
+
 **第 0 步：先改标题**（最容易忘，后果最持久）
 
 > PR 标题默认是**分支名**（如 `Fix/badframe and disconnect test`），**必须改成 Conventional Commits 格式**。

@@ -7,3 +7,9 @@
 #   text   = 声明它是文本文件，让 Git 参与换行符统一
 #   eol=lf = 检出到工作区时，一律使用 LF 作为换行符
 uv.lock text eol=lf
+
+# Shell 脚本（含 git hook）：必须 LF
+#   crlf 会让 git 用 sh 执行时报 `/bin/sh^M: bad interpreter`。
+#   core.autocrlf=true 时若不显式声明，检出即变 CRLF —— 这正是 hook 静默失效的常见原因。
+*.sh text eol=lf
+scripts/git-hooks/* text eol=lf

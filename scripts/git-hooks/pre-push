@@ -1,0 +1,32 @@
+#!/bin/sh
+# pre-push —— push 前跑五道门，红了拒绝推送
+#
+# 为什么需要它：单人项目直接推 main（分支保护已关闭），
+#   "CI 绿才能合"这个强制点从服务端搬到了这里。
+#
+# 安装（每台机器一次）：git config core.hooksPath scripts/git-hooks
+# 临时绕过：SKIP_GATES=1 git push   （只在明确知道自己在干什么时用）
+
+set -u
+
+if [ "${SKIP_GATES:-0}" = "1" ]; then
+    echo "[pre-push] SKIP_GATES=1，跳过质量门" >&2
+    exit 0
+fi
+
+if ! command -v uv >/dev/null 2>&1; then
+    echo "[pre-push] 找不到 uv —— 质量门跑不了，push 已拒绝。" >&2
+    echo "  把 uv 加进 PATH 后重试；确需绕过：SKIP_GATES=1 git push" >&2
+    exit 1
+fi
+
+echo "[pre-push] 跑五道门（约 18 秒）..." >&2
+
+if uv run python scripts/check.py; then
+    exit 0
+fi
+
+echo "" >&2
+echo "[pre-push] 五道门有红，push 已拒绝。" >&2
+echo "  修好后重试；确需绕过：SKIP_GATES=1 git push" >&2
+exit 1
