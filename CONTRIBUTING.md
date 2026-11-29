@@ -63,7 +63,9 @@ uv run python scripts/check.py test      # 只跑一道：format / lint / mypy /
 | 提交后 | `git --no-pager show --stat HEAD` 核对：**信息说的改动必须真的在里面** |
 | 分支 | `feat/xxx` / `fix/xxx` / `chore/xxx` / `docs/xxx` |
 
-> 当前是**单人开发**，日常直接提交 `main`。开 PR 时 CI 会跑同一套质量门。
+> ⚠️ 当前是**单人开发**，但 `main` 已开分支保护（📎 实测 `git push origin main` → **GH013 拒绝**）：
+> **只能走 PR**，且 `quality-gate` 必须绿才能合。
+> 流程：`feat/xxx` 分支 → push → 开 PR（正文按 [.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md) 填）→ CI 绿 → merge。
 
 ## 4. 代码约定
 
@@ -192,7 +194,9 @@ uv run alembic downgrade base && uv run alembic upgrade head
 
 ## 8. Pull Request
 
-- 标题与提交信息同规范；正文写「为什么」+「怎么验证的」。
+- 标题与提交信息同规范（Conventional Commits）。
+- **正文按 [.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md) 填**。模板里每个勾选项都以【判据】开头：
+  **勾 = 我按判据判定过（判据不成立也勾，写 N/A）；不勾 = 我没判。** 这样一个框都不会出现「留空是没做还是不需要」的歧义。
 - 提交前自查：五道质量门全绿、`git status` 无多余文件、文档已按 §6 更新。
 - CI（`.github/workflows/ci.yml`）会在 push 与 PR 上跑：`uv sync --locked` → 五道门（每道门一个 step，都调 `scripts/check.py`）。
   **`--locked` 是刻意的**：它断言 `uv.lock` 与 `pyproject.toml` 同步 —— 改了依赖却忘了 `uv lock`，CI 立刻红。
