@@ -37,7 +37,11 @@ class AppError(Exception):
         super().__init__(message)
         self.code = code
         self.message = message
-        # 【注意】：只有极少数错误需要往响应里带额外的头（目前只有 429 的 Retry-After）
+        # 【注意】：只有「让客户端等一会儿再来」这类错误才带额外的头（Retry-After）。
+        #   判据是「客户端等一下就可能成功」—— 别给参数错（4xx）配这个头，那会让它白等。
+        #   哪些码带它，唯一来源是 docs/api.md 的错误契约表（那是给客户端的承诺）；
+        #   ⚠️ test_docs_contract 只校验「码 → 状态码」一致，不校验处置列里的 Retry-After，
+        #      所以新增/删除带 Retry-After 的码时，必须人工同步 api.md 那张表。
         self.headers = headers or {}
 
 

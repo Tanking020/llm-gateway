@@ -144,7 +144,7 @@ curl.exe -s http://127.0.0.1:8000/v1/conversations -H "X-API-Key: sk_xxx"
 | 502 | `UPSTREAM_REJECTED` | 上游拒收我们发的 body | 重试无用，报障 |
 | 502 | `UPSTREAM_BAD_STATUS` | 上游回了意料外的 3xx / 5xx（兜底） | 5xx 可重试 |
 | 502 | `UPSTREAM_MALFORMED` | 上游 200 但 body 不是约定结构（HTML / 空 / 字段改名） | 重试无用，报障 |
-| 503 | `DB_UNAVAILABLE` | 数据库连不上（**不是** `no such table`，那是我们的 bug） | 等 |
+| 503 | `DB_UNAVAILABLE` | 数据库连不上（**不是** `no such table`，那是我们的 bug） | 等 `Retry-After` |
 | 503 | `LLM_NOT_CONFIGURED` | **我方**没配上游 API key（部署事故，不是客户端的错） | 报障，等修复 |
 | 503 | `SERVER_BUSY` | 我方并发闸门顶穿（不是「你请求太多」—— 那是 429） | 等 `Retry-After` |
 | 504 | `UPSTREAM_TIMEOUT` | 超出 `upstream_total_timeout` 的总时长预算 | 缩短问题后重试 |
