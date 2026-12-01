@@ -184,6 +184,28 @@ def test_roadmap_step_appears_in_summary_tables(step: str) -> None:
     assert step in _read(_ROADMAP), f"roadmap.md 里找不到子步 {step}"
 
 
+def test_roadmap_step_table_is_contiguous() -> None:
+    """步骤表从 `15-0` 到 `15f` 必须**行序正确且中间无空行/重复行**
+
+    【注意】：markdown 表格中间一旦出现空行，表格会被**截断**，后半截渲染成纯文本 ——
+      不报任何错，只是"看不见"。📎 2026-12-01 实测踩过两次：一次 15f 重复两行，
+      一次 15e 那一行被误清空，表格在 15d 处断掉。这类损坏只能靠结构断言发现。
+    """
+    lines = _read(_ROADMAP).splitlines()
+    start = next((i for i, line in enumerate(lines) if line.startswith("| **15-0**")), None)
+    assert start is not None, "roadmap.md 里找不到步骤表的 `15-0` 行"
+
+    rows: list[str] = []
+    for line in lines[start:]:
+        if not line.startswith("|"):
+            break
+        rows.append(line)
+
+    labels = [re.split(r"\|", row)[1].strip().strip("*~ ") for row in rows]
+    expected = ["15-0", "15a", "15b", "15c", "15d", "15e", "15f"]
+    assert labels == expected, f"步骤表行序/连续性不对，实际: {labels}"
+
+
 def test_cut_step_has_no_open_reference() -> None:
     """已砍掉的 `15e` 只能以"已砍"的形态出现，不能再被当成待做项引用"""
     roadmap = _read(_ROADMAP)
