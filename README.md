@@ -371,7 +371,7 @@ uv run python scripts/check.py --list    # 看每道门实际跑的命令
 | 🔜 **上线前剩余（P1 / P2）** | 连接池参数按 13f 数字显式设定（[#59](docs/todos.md)）· 日配额与预算告警（门 4）· 告警接收端 Prometheus / Alertmanager（门 5）· 灰度与回滚预案（门 6，`P2`）· 数据治理：备份演练 / 保留策略 / PII（门 7）|
 | 🧾 **Step 13 收口报告** | [docs/step13-closeout.md](docs/step13-closeout.md)：交付清单 / 七道门 / 数字总表 / **未做清单** / 三处关键取舍（2026-11-21 快照，定级 **L3**） |
 | 🎯 **下一步：Step 15「Agent 运行时底座」（v2）** | 六子步 `15a`~`15f`，`15a`~`15d` 是下限、`15e`（MCP）可砍、**2027-01-15 封板**：① 垂直切片（消息协议含 `tool` role + SSE 四类事件信封 + 最小 loop + 1 个工具 + 1 条 eval）② 地基（拆 `services/` + `messages` 表 + 幂等键 + 可重放 `run_steps`）③ 正确性（工具失败三档回填 + `aborted` 记账 + 坏帧显式信号）④ 评测（20 条 golden set + `pass^k` 分桶）⑤ （可选）MCP ⑥ 收口 → 完整路线图与**终止边界**见 [docs/roadmap.md](docs/roadmap.md)，规划形状见 [docs/architecture.md §16](docs/architecture.md) |
-| 📋 **规划中（Step 15 之后）** | 检索增强（混合检索 + 重排 + 量化评估，**先有真实语料**）· 多上游路由 · 推理服务化实验（vLLM + 量化 + 压测） |
+| 📋 **已重评并明确不做（2026-12-01）** | ❌ 独立 RAG 阶段（检索降为 `15a` 的 `search_docs` 工具）· ❌ 向量检索 · ❌ 多上游/多模型路由 · ❌ 精确缓存 / 语义缓存 · ❌ Redis 背压层 · ❌ v0 真实上线（改为可演示部署）· ⏸️ 推理服务化实验（降为选修，不占阶段编号）—— **8 项逐条含判据与重审触发条件**见 [docs/roadmap.md](docs/roadmap.md)「剩余阶段逐条重评」 |
 
 完整的 102 条待办（含现状证据与档期）见 [docs/todos.md](docs/todos.md)；阶段状态见 [docs/roadmap.md](docs/roadmap.md)。
 
@@ -379,7 +379,7 @@ uv run python scripts/check.py --list    # 看每道门实际跑的命令
 
 | 想知道 | 去哪 |
 |---|---|
-| 为什么这么设计、放弃了什么、何时该重审 | [docs/decisions.md](docs/decisions.md)（66 条 ADR） |
+| 为什么这么设计、放弃了什么、何时该重审 | [docs/decisions.md](docs/decisions.md)（67 条 ADR） |
 | 系统长什么样（中间件栈 / ER / 帧序 / 状态机 / **Agent 运行时规划形状**） | [docs/architecture.md](docs/architecture.md) |
 | 端点契约与真实响应样本 | [docs/api.md](docs/api.md) |
 | 什么时候做了什么、踩了什么坑、证据 | [docs/DEVLOG.md](docs/DEVLOG.md) |
