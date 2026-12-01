@@ -170,7 +170,8 @@ uv run alembic downgrade base && uv run alembic upgrade head
 | 改了**端点 / 错误码 / 加删测试** | `tests/test_docs_contract.py` 会**直接变红**点名哪一处没同步（决策 49）：`api.md` 的错误码表与端点表、`README` / `tests/README` / `production-readiness` 里的用例数。⚠️ 单独跑该文件时两条计数用例会 skip（子集运行），`-rs` 可看原因 |
 | 踩了一个可复现的坑 | [docs/DEVLOG.md](docs/DEVLOG.md) §三 加一行（`K<n>`），**写出复现方式** |
 | 学到一条跨项目结论或原理 | **不属于本仓库** —— 写进跨项目笔记，不要写进 `docs/` |
-| 改了阶段进度 | [docs/roadmap.md](docs/roadmap.md) |
+| 改了阶段进度 / 排期 / 待办归属 | [docs/roadmap.md](docs/roadmap.md)；⚠️ 待办的**归属**写在 roadmap，**编号与现状**只写在 [docs/todos.md](docs/todos.md)（别在 roadmap 里复述待办内容） |
+| **在 architecture.md 里写还没实现的东西**（规划形状 / 目标架构） | 必须在该节标题与首段**双标** `⬜ 未实现` / `🔴 这是规划`，并写清「完成后按实际产物订正」。⚠️ 理由：`architecture.md` 的契约是「每张图都能在代码里对上」，无标注的规划会变成谎话 → 📎 现有实例：[§16 Agent 运行时层](docs/architecture.md) |
 | 改了协作约定 | [AGENTS.md](AGENTS.md)（AI 与人的共同约定；质量门仍以本文件 §2 为准） |
 | 改质量门的命令 / 参数 | 只改 `scripts/check.py` 的 `GATES` 一处（决策 63）；CI 与各文档只调用它 —— 在 `ci.yml` 里裸写 `ruff` / `mypy` / `pytest` 会被 `test_ci_runs_gate_script_not_bare_commands` 拦下 |
 | **改版本号 / 发版** | 只改 [pyproject.toml](pyproject.toml) 一处 —— 运行时从打包元数据读（`app/api/app.py` 的 `_app_version()`），`uv lock` 会同步 `uv.lock`；同时补 [CHANGELOG.md](CHANGELOG.md)。⚠️ **不要在代码里写死版本号**，`test_openapi_version_comes_from_the_packaging_metadata` 会红 |

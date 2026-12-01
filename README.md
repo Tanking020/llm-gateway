@@ -370,16 +370,17 @@ uv run python scripts/check.py --list    # 看每道门实际跑的命令
 | ✅ **已完成** | HTTP/ASGI 地基 → 参数与契约 → 依赖注入 → 错误处理与 `lifespan` → 中间件与 CORS → 异步正确姿势 → SSE 流式 → 上游适配器封层 → 持久化与账单 → 配置 / 日志 / 安全 → 回归测试 → CI → **容器化（镜像 + 一次性迁移 + nginx 入口）** → **访问日志带客户端 IP** → **日志 JSON 化 + 轮转** → **多租户鉴权** → **指标与告警**（[#66](docs/todos.md)）→ **压测定容量**（[#76](docs/todos.md)，[决策 51](docs/decisions.md)）→ **非流式接真上游**（[决策 53](docs/decisions.md)） |
 | 🔜 **上线前剩余（P1 / P2）** | 连接池参数按 13f 数字显式设定（[#59](docs/todos.md)）· 日配额与预算告警（门 4）· 告警接收端 Prometheus / Alertmanager（门 5）· 灰度与回滚预案（门 6，`P2`）· 数据治理：备份演练 / 保留策略 / PII（门 7）|
 | 🧾 **Step 13 收口报告** | [docs/step13-closeout.md](docs/step13-closeout.md)：交付清单 / 七道门 / 数字总表 / **未做清单** / 三处关键取舍（2026-11-21 快照，定级 **L3**） |
-| 📋 **规划中** | 消息持久化（`messages` 表）· 检索增强（混合检索 + 重排 + 量化评估）· 工具调用与多步规划 |
+| 🎯 **下一步：Step 15「Agent 运行时底座」（v2）** | 六子步 `15a`~`15f`，`15a`~`15d` 是下限、`15e`（MCP）可砍、**2027-01-15 封板**：① 垂直切片（消息协议含 `tool` role + SSE 四类事件信封 + 最小 loop + 1 个工具 + 1 条 eval）② 地基（拆 `services/` + `messages` 表 + 幂等键 + 可重放 `run_steps`）③ 正确性（工具失败三档回填 + `aborted` 记账 + 坏帧显式信号）④ 评测（20 条 golden set + `pass^k` 分桶）⑤ （可选）MCP ⑥ 收口 → 完整路线图与**终止边界**见 [docs/roadmap.md](docs/roadmap.md)，规划形状见 [docs/architecture.md §16](docs/architecture.md) |
+| 📋 **规划中（Step 15 之后）** | 检索增强（混合检索 + 重排 + 量化评估，**先有真实语料**）· 多上游路由 · 推理服务化实验（vLLM + 量化 + 压测） |
 
-完整的 101 条待办（含现状证据与档期）见 [docs/todos.md](docs/todos.md)；阶段状态见 [docs/roadmap.md](docs/roadmap.md)。
+完整的 102 条待办（含现状证据与档期）见 [docs/todos.md](docs/todos.md)；阶段状态见 [docs/roadmap.md](docs/roadmap.md)。
 
 ## 文档
 
 | 想知道 | 去哪 |
 |---|---|
-| 为什么这么设计、放弃了什么、何时该重审 | [docs/decisions.md](docs/decisions.md)（64 条 ADR） |
-| 系统长什么样（中间件栈 / ER / 帧序 / 状态机） | [docs/architecture.md](docs/architecture.md) |
+| 为什么这么设计、放弃了什么、何时该重审 | [docs/decisions.md](docs/decisions.md)（66 条 ADR） |
+| 系统长什么样（中间件栈 / ER / 帧序 / 状态机 / **Agent 运行时规划形状**） | [docs/architecture.md](docs/architecture.md) |
 | 端点契约与真实响应样本 | [docs/api.md](docs/api.md) |
 | 什么时候做了什么、踩了什么坑、证据 | [docs/DEVLOG.md](docs/DEVLOG.md) |
 | 离「敢上线」还差什么 | [docs/production-readiness.md](docs/production-readiness.md) |

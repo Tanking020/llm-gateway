@@ -11,21 +11,28 @@
 > | 为什么选了现在这个做法 | [decisions.md](decisions.md) |
 >
 > **档期语义**：`P0` = 阻断正确性或成本，现在就做｜`P1` = 对外上线前必须做｜`P2` = 有真实用户前做｜`P3` = 记录在案、不修。
-> **最后更新**：2026-11-21 · 共 101 条（关闭状态逐行标注）
+> **最后更新**：2026-11-30 · 共 102 条（关闭状态逐行标注）
 
 ---
 
 ## 一、排期项
 
 > 这些不是「某一步做了什么」，而是「某项待办归哪一段」。
+> **Step 15 的完整归属表在 [roadmap.md §二·补](roadmap.md)**（含每条的理由与 19 条汇总），本节只记归属结论。
 
 | 项 | 内容 | 关联待办 | 状态 |
 |---|---|---|---|
-| `10.8` | ~~Step 10 自检（77 题）~~ | — | ⏭️ **推后**：2026-10-29 开发者决定「进度优先，自检题统一放到阶段一结束后一次过」。10.8 不再单独执行，改为**阶段一收口前置项**（见下方「自检统一安排」） |
-| `阶段 2` | 消息落库 / 软删除 / 并发控制 / `KNOWN_MODELS` 改真实数据 | **#3 #32 #34 #35** | ⬜ 未开始 |
+| `10.8` | ~~Step 10 自检（77 题）~~ | — | ⏭️ **推后**：2026-10-29 开发者决定「进度优先，自检题统一放到阶段一结束后一次过」。10.8 不再单独执行，改为**阶段一收口前置项** |
+| `Step 15a` | 垂直切片：协议 + 最小 loop + 1 工具 + 1 条 eval | — | ⬜ 未开始 |
+| `Step 15b` | 地基：拆 `services/` + `messages` 表 + 幂等键 + 可重放 | **#63 #35 #64 #65** | ⬜ 未开始 |
+| `Step 15c` | 正确性：失败三档回填 + 记账不隐形 + 坏帧信号 | **#43 #41 #69 #74** | ⬜ 未开始 |
+| `Step 15d` | 可验证：20 条 golden set + `pass^k` | — | ⬜ 未开始 |
+| `Step 15e` | （可砍）MCP 接入 | — | ⬜ 未开始 |
+| `Step 15f` | 收口封板：文档同步 + 计数守卫 | **#93 #3 #39** | ⬜ 未开始 |
+| `Step 15 内不做` | 明确不做的 5 条（理由见 roadmap） | **#32 #34 #61 #88 #100** | ⛔ **不做** |
 | `随时` | ~~`DATABASE_URL` 补进 `.env.example`~~ | **#27** | ✅ 11a 已完成 |
 
-## 二、待办表（#1 ~ #92）
+## 二、待办表（#1 ~ #102）
 
 > 归属到对应 Step 时再修。
 
@@ -115,9 +122,9 @@
 | 75 | 🟠 **适配器的真实 HTTP 路径 0% 覆盖：502 的三档错误翻译没有任何回归保护**（2026-11-03 做 12f 覆盖率时发现） | ✅ **已解决**（2026-11-04，12f 收尾）：新增 `tests/test_adapter_http.py`（10 例，用 `httpx.MockTransport` 从传输层【下面】喂数据，**穿过适配器**）→ 📎 `llm_client.py` **63% → 100%**；用例覆盖 L1 连不上 / L2 状态码不对（含 3xx 边界）/ L3 非 JSON·字段改名·`data=null` / 未读 body 走 `aread()` / 错误正文截断。📎 现在把 `_request` 的 `except` 改坏，**会有用例变红**。⚠️ 前提是「假对象只换依赖、不换适配器」—— `MockTransport` 换的是传输层，`LlmClient` 本身仍是真的。原记录：`llm_client.py` 63%，`list_models`(122-135) / `open_chat_stream`(144-145) / `_request`(163-185) / `_read_error_body`(199-205) 全未覆盖；根因是所有测试都用 `dependency_overrides` 注入 `FakeLlm`，**整个适配器被绕过** | **已完成** |
 | 77 | ~~🟡 **启动时不打印「生效配置」：值合法但配错了没人知道**~~（2026-11-04 开发者读 `le=32768` 那段注释时提出） | 📎 `extra="forbid"` 只保护 `.env` **文件** —— 同一个拼错误写成**环境变量**会**静默用默认值**（已实测）。而 `Field(ge/le)` 只拦「值非法」，拦不住「值合法但不是你想的」（例如把 `MAX_CONCURRENT_UPSTREAM_CALLS` 写成 `40`）。📎 生产上唯一的机械化兜底就是**启动第一屏把生效值打出来** | ✅ **已解决（2026-11-16，13b-3）**：`config.startup_config_summary()` 返回白名单 7 项（6 旋钮 + 1 个脱敏库标识），`lifespan` 启动段[1] 打一行；[决策 34](decisions.md) 记录取舍；`tests/test_startup_config.py`（4 条）钉住清单与脱敏。📎 真进程第一屏打出 `max_concurrent_upstream_calls: 7`（环境变量设的值，不是默认 4）；📎 `sk-` / 完整连接串 / 主机 **均未出现**。⚠️ 白名单漏项无机械兜底 → 转 **#85** |
 | 78 | ~~🟢 **无 `LICENSE`** —— 仓库没有开源协议~~ | ✅ **已解决**（2026-11-14）：**MIT**，`Copyright (c) 2026 Tanking020`。选型判据（要不要专利授权 / 要不要限制商用）见 `notes/knowledge-digest.md`；本项目依赖 fastapi / pydantic / ruff 均为 MIT，同一套规则 | **已完成** |
-| 79 | 🟢 **无 Issue 模板** | `.github/ISSUE_TEMPLATE/` 不存在。作用是把「复现步骤 / 期望 / 实际 / 环境」变成结构化字段，避免收到「用不了」三个字 | **`P2` · 有价值，后面补**（`bug_report` / `feature_request` 两个模板） |
-| 80 | 🟢 **无 PR 模板** | `.github/PULL_REQUEST_TEMPLATE.md` 不存在。作用是把质量门与「文档更新清单」变成提交前勾选，而不是靠记忆 | **`P2` · 有价值，后面补**（checklist 直接引用 `CONTRIBUTING.md` §2 与 §6） |
-| 81 | 🟢 **无 dependabot** | 依赖升级靠手动 `uv lock --upgrade`。dependabot 能自动开升级 PR，但 **uv 生态的支持情况要实测**（是否识别 `uv.lock`） | **`P2` · 有价值，后面补**（先验证它是否读 `uv.lock`，否则等于没接） |
+| 79 | ~~🟢 **无 Issue 模板**~~ | `.github/ISSUE_TEMPLATE/` 不存在。作用是把「复现步骤 / 期望 / 实际 / 环境」变成结构化字段，避免收到「用不了」三个字 | ✅ **已解决**（2026-11-30 核实）：`.github/ISSUE_TEMPLATE/` 已存在 `bug_report.yml` / `feature_request.yml`。📌 本行原描述已过时 |
+| 80 | ~~🟢 **无 PR 模板**~~ | `.github/PULL_REQUEST_TEMPLATE.md` 不存在。作用是把质量门与「文档更新清单」变成提交前勾选，而不是靠记忆 | ✅ **已解决**（2026-11-29 重写，2026-11-30 核实）：`.github/PULL_REQUEST_TEMPLATE.md` 存在且已改为「每项【判据】问句 + N/A 出口」形态。📌 配套[决策 64](decisions.md)（日常不做 PR，强制点搬到 `pre-push`） |
+| 81 | ~~🟢 **无 dependabot**~~ | 依赖升级靠手动 `uv lock --upgrade`。dependabot 能自动开升级 PR，但 **uv 生态的支持情况要实测**（是否识别 `uv.lock`） | ✅ **已解决**（2026-11-30 核实）：`.github/dependabot.yml` 已存在。⚠️ 遗留观察：uv 生态是否真读 `uv.lock` **未实测**；若读不到则只起到「提醒有新版本」的作用 |
 | 82 | ~~🟡 **`notes/stage1-fastapi.md` 562KB，可能超过 GitHub 的 Markdown 渲染上限**~~ | ✅ **已关闭（2026-11-14 实测证伪）**：开发者在 GitHub 网页打开该文件（**562.4 KB / 12070 行**），**未截断、正常展示**。原推断（"512 KB 上限"）在本仓库不成立。⭐ 教训：这类限制**直接开网页看**，不要拿二手数字做设计决定 —— 按传闻拆文件，成本照付、问题可能根本不存在 | — |
 | 84 | 🔴 **部署时没有「跑迁移」这一步** —— 新库上线第一条请求就是 `no such table`，而 `/health/ready` 只 `SELECT 1` **发现不了**（坑 K93） | 📎 实测（13b-2b-2 场景②）：DB 文件存在但**空库** → 进程 ALIVE、`/health` **200**、`/health/ready` **200**、业务端点 **500** + 日志 `no such table: conversations`。📎 13a-3 已验证**镜像里跑得通**：`python -m alembic upgrade head` 在容器内 **exit 0**，三条迁移全跑（`b33d7c602b8e → 7112e775108b → 7c1f0a2d9b44`） | ✅ **已解决（2026-11-19，13a-2b / 决策 45）**：compose 加一次性 `migrate` 服务（同镜像 / 同卷 / 只注入 `DATABASE_URL`）+ `app.depends_on: service_completed_successfully`。📎 隔离项目 + 全新空卷实测：migrate **exit 0**（三条迁移）→ app 起且 **healthy** → 5 张表 + `alembic_version=7c1f0a2d9b44` → 签发 key 后 `POST /v1/conversations` **201**；📎 迁移失败（DB 路径不可打开）→ `up` **exit 1**、app 停在 `created` 未启动；📎 重复 `up` 幂等、数据不丢。📎 **静态守卫已加**：`tests/test_docker_assets.py` 2 条（📎 6 个变异全红，点名到「同一数据卷 / 同一个 URL / 不挂 env_file / 不抄第二份 / app 不自己跑迁移 / restart 必须关」） |
 | 85 | ~~🟡 **启动摘要的白名单「漏项」没有机械兜底**~~ | 📎 现状：`startup_config_summary` 是**手工白名单**，`test_summary_is_exactly_the_whitelist` 只能拦「摘要里多了 / 少了项」，**拦不住「`Settings` 加了新字段却忘了加进摘要」** —— 而那正是 #77 要防的「配错了看不出来」。⚠️ 反方向的风险也在：将来若新增密钥类字段，**不能**让它自动进摘要 | **`P2`（#77 本身已闭环，这条是加固）**：把不变式写成测试 —— 在 `tests/test_startup_config.py` 里加常量 `_NEVER_PRINT = {"llm_api_key"}`，再断言 `set(Settings.model_fields) - _NEVER_PRINT - set(startup_config_summary(Settings())) == set()`（派生项 `database` 不是 `Settings` 字段，不影响）。效果：**新增配置字段时测试必红**，强制一次「打出来 or 显式列进 `_NEVER_PRINT`」的决策。✅ **已解决（2026-11-16）**：`tests/test_startup_config.py` 加 `_NOT_PRINTED`（**每个豁免字段必须写理由**）+ 守卫 `test_every_setting_is_printed_or_has_a_reason`（`Settings 字段 − 摘要 − _NOT_PRINTED = ∅`）。📎 **第一版想当然就红了**：我原以为「只豁免 `llm_api_key`」就够，实测 `Settings` 有 **13 个字段**而摘要只覆盖 6 个 —— 还差 `database_url` / `app_name` / `host` / `port` / `llm_base_url` / `llm_model`；现在七个豁免项**逐条写清理由**（写不出理由的，就该进摘要）。📎 **变异验证**：给 `Settings` 加一个 `future_knob` 字段 → 这条守卫**立刻红**并点名 `future_knob`。⛔ **不采用**「把未打印的字段名也打出来」—— 字段名本身就是攻击面线索 |

@@ -1877,10 +1877,198 @@ nginx 错误在 app 日志里查不到，只能 `grep rid=<id>` 查 nginx 访问
 
 ---
 
+## 16. Agent 运行时层（⬜ 未实现 · Step 15 规划形状）
+
+> 🔴 **本节是规划，不是现状。** 描述 Step 15 做完后应有的形状。放这里的理由：
+> **先把接缝定死**（哪些契约一旦发布就不能改），而不是先写代码再补文档。
+> 每一步完成后本节按**实际产物**订正；全部完成时删掉这行提示。
+>
+> 与 §1 的关系：**§1 是「一次 LLM 调用」穿过的七层；本节是「一个多步任务」穿过的层。**
+> 两者共用同一套中间件、鉴权、限流、账单 —— 本节只增加 loop 与工具那一段。
+
+### 16.1 全景对比：单次调用 vs 多步任务
+
+```text
+单次调用（现状 §1）                多步任务（Step 15 之后）
+────────────────────              ─────────────────────────────
+POST /v1/chat/stream              POST /v1/agent/run
+  │                                 │
+  ├─ ①~⑦ 七层中间件                 ├─ ①~⑦ 七层中间件（同一条）
+  ├─ 鉴权 401/429                   ├─ 鉴权 401/429（同一条）
+  ├─ 校验 422/400                   ├─ 校验 422/400（同一条）
+  ├─ 闸门 503                       ├─ 闸门 503（同一条）
+  ├─ pre-flight 502                 ├─ pre-flight 502
+  ═════ 响应头发出 → 锁死 200 ══════ ═════ 响应头发出 → 锁死 200
+  │                                 │
+  ├─ 落 pending 并 commit           ├─ 落 run(pending) 并 commit
+  ├─ 逐帧转发                        ├─ ★ run loop（≤ max_turns）
+  ├─ 拿到 usage → completed          │    ├─ 调模型（一轮）
+  └─ 断开 → aborted                 │    ├─ 有 tool_calls？
+                                    │    │    ├─ 有 → 执行工具 → 回填 → 再一轮
+                                    │    │    └─ 无 → 终态
+                                    ├─ 每轮落 run_steps（可重放）
+                                    ├─ 每次工具落 tool_call trace
+                                    └─ run_end(termination_reason)
+```
+
+⭐ **一句话**：多步任务不是新的一条链路，是**在 `pending` 与 `completed` 之间插了一个 loop**。
+
+### 16.2 run loop：四分支与终止条件
+
+```text
+                 ┌─────────────────────────────┐
+                 │ turn += 1                   │
+                 │ if turn > max_turns → 终态   │
+                 └──────────────┬──────────────┘
+                                ▼
+                 ┌─────────────────────────────┐
+                 │ 调模型（带 messages + tools） │
+                 └──────────────┬──────────────┘
+                                ▼
+        ┌───────────────┬───────┴────────┬────────────────┐
+        ▼               ▼                ▼                ▼
+   无 tool_calls   有 tool_calls    需人工确认        模型拒绝/非法
+   + 输出合法          │                │                │
+        │              ▼                ▼                ▼
+        ▼        ┌──────────┐    ┌──────────┐    ┌──────────┐
+   ┌─────────┐   │ 执行工具  │    │ 挂起并   │    │ 终态     │
+   │ 终态     │   │ 回填结果  │    │ 持久化   │    │ failed   │
+   │ final   │   └────┬─────┘    └──────────┘    └──────────┘
+   └─────────┘        │
+                      └──── ▶ 回到 turn += 1
+```
+
+**终止条件清单**（不只 `max_turns`）：
+
+| # | 条件 | `termination_reason` |
+|---|---|---|
+| 1 | 模型不再请求工具 + 输出合法 | `final` |
+| 2 | `turn > max_turns` | `max_turns` |
+| 3 | 连续工具失败 ≥ N 次 | `error_threshold` |
+| 4 | token / 成本超预算 | `budget_exceeded` |
+| 5 | 需人工确认（写操作） | `awaiting_approval` |
+| 6 | 模型拒绝 / 输出非法 | `model_refused` |
+| 7 | 客户端断开 | `cancelled` |
+| 8 | 上游超时 | `timeout` |
+
+⚠️ **只有 #1 是"成功"**，其余都是"有原因地停下" —— 这个区分必须落在 `termination_reason` 上，否则评测无法归因。
+
+### 16.3 工具调用分片拼装：两级 Map
+
+上游把 `arguments` 拆成几十片发，且**多候选、多工具会交错**：
+
+```text
+Map< choice.index , Map< tool_call.index , {id, name, args} > >
+        │                  │
+        │                  └─ 同一个工具调用的分片按到达顺序 append
+        └─ 上游可能给多个候选，只处理 index==0 的那个
+
+一条流到达顺序（示意）：
+  片1  choice0 tool0  id=call_a  name=get_  args=""
+  片2  choice0 tool1  id=call_b  name=search args=""
+  片3  choice0 tool0  ────────   ──────      args='{"ci'
+  片4  choice0 tool1  ────────   ──────      args='{"q"'
+  片5  choice0 tool0  ────────   ──────      args='ty":"深'
+  ...
+拼装后：
+  tool0 = {id:"call_a", name:"get_weather",  args:'{"city":"深圳"}'}
+  tool1 = {id:"call_b", name:"search_docs",  args:'{"q":"..."}'}
+```
+
+⭐ **三个不能省的点**（都有业界 bug 作为反面证据）：
+
+| 点 | 反面证据 |
+|---|---|
+| **`id` / `name` 也要拼，不能"最后一片覆盖"** | 上游可能把 `get_weather` 拆成 `get_` + `weather` |
+| **转发与聚合是两条独立路径** | 若让 usage 聚合 gate 转发，分片形态会被改变（218 片压成 10 片） |
+| **`delta.tool_calls` 可能是单对象而非数组** | 只处理数组会在单对象时**静默丢弃**工具调用 |
+
+### 16.4 SSE 事件信封（agent 版）
+
+在现有帧之外新增四类（**都是在 `data:` 里的 JSON，不改 SSE 机制**）：
+
+| event | 帧体（示意） | 何时发 |
+|---|---|---|
+| `run_start` | `{"run_id":"r_xxx","max_turns":10}` | loop 开始前 |
+| `tool_call` | `{"step":1,"tool":"get_weather","args":{...},"call_id":"call_a"}` | 分片拼装完成、开始执行时 |
+| `tool_result` | `{"step":1,"call_id":"call_a","ok":true,"elapsed_ms":120}` | 工具返回后 |
+| `run_end` | `{"run_id":"r_xxx","termination_reason":"final","turns":2,"tokens":1234,"dropped_frames":0}` | loop 结束后 |
+
+⚠️ **`args` 在 `tool_call` 帧里发的是拼装完成后的完整对象**，不是分片 —— 客户端不需要自己拼。
+（分片只在网关内部存在；如果将来要给客户端增量，另开 `tool_call_delta`，不复用这个。）
+
+### 16.5 数据模型：run / step / tool_call
+
+```text
+conversations (已有)
+  │ 1
+  │
+  │ N
+runs                          ← 新增：一次 agent 任务
+  id            PK
+  conversation_id  FK ──▶ conversations.id  (SET NULL)
+  status        pending|running|completed|aborted|failed
+  termination_reason  final|max_turns|error_threshold|...
+  max_turns / turn_count
+  prompt_tokens / completion_tokens / cost
+  created_at / finished_at
+  │ 1
+  │
+  │ N
+run_steps                     ← 新增：每一步（可重放）
+  id            PK
+  run_id        FK ──▶ runs.id (CASCADE)
+  step_no       int          ← 第几轮
+  kind          model_call|tool_call|tool_result
+  payload_json  text         ← 完整入参/出参（可重放）
+  elapsed_ms / tokens
+  created_at
+
+llm_calls (已有) ── 每轮模型调用仍记一行，新增 run_id 可空外键
+```
+
+⭐ **`run_steps.payload_json` 是"能重放"的前提** —— 没有它，断线后只能从头开始。
+
+### 16.6 失败分类与回填策略
+
+工具失败**三档**，判据与现有 17 个业务码同一个：
+
+| 档 | 例子 | 处置 | 回填给模型的内容 |
+|---|---|---|---|
+| **可重试** | 工具超时 / 下游 5xx | 有限重试（≤2 次） | 重试耗尽后才回填 |
+| **可回灌** | 参数不符合 schema | 不回填原始异常 | `{"ok":false,"error_code":"INVALID_ARGS","message":"<人话>"}` |
+| **不可恢复** | 无权限 / 工具不存在 | 不重试 | 同上 + `retryable:false` |
+
+⚠️ **绝不回填上游原文/完整堆栈**（既烧 token 又诱导模型复读同一错误）——
+这与现有 `llm_client.py` 的「绝不回显上游原文」策略一致。
+
+### 16.7 评测形状
+
+```text
+evals/cases/*.yaml             ← 20 条起步，每条来自一次真实故障
+  id / input / expected：
+    - tools_called: [get_weather]     ← 确定性断言
+    - args_subset: {city: 深圳}
+    - termination_reason: final
+    - max_tokens: 2000
+    - max_elapsed_ms: 15000
+
+evals/report                  ← 跑 k 次，报 pass^k 与分桶
+  按 case 分桶 → 按失败类型归因 → 对比上一次 baseline
+```
+
+⭐ **只评确定性指标，不评回答质量**。理由写在 [决策 66](decisions.md)：
+质量评估需要真值标注或 LLM judge，20 条规模上不可信；本层该评的是「这条路走对了吗」。
+
+⚠️ **必须跑 k 次报 `pass^k`，不是单次** —— agent 是概率系统，单次结果不可复现。
+
+---
+
 ## 更新日志
 
 | 日期 | 变更 |
 |---|---|
+| 2026-11-30 | **新增 §16「Agent 运行时层（⬜ 未实现 · Step 15 规划形状）」**：先定接缝再写代码。七张图/表 —— 16.1 单次调用 vs 多步任务**全景对比**（核心：多步不是新链路，是**在 `pending` 与 `completed` 之间插了个 loop**）、16.2 run loop **四分支 + 8 条终止条件**（只有 `final` 算成功）、16.3 工具分片拼装**两级 Map**（含「上游拆成 `get_` + `weather`」等 3 个反面证据）、16.4 SSE **四类新事件信封**、16.5 run/step/tool_call **ER 图**（`payload_json` 是「能重放」的前提）、16.6 工具失败**三档回填**、16.7 评测形状（**只评确定性指标 + 必须 `pass^k`**）。⚠️ 本节明确标注规划，完成后按实际产物订正 |
 | 2026-11-21 | **新增 §1.5「请求头全景」**：四类头（凭据 `X-API-Key` / 追踪 `X-Request-ID` / 代理链路 `X-Real-IP`·XFF·Proto / 上游与协议 `Authorization`·`Content-Type`·`Origin`）× 谁写 × 伪造后果 × 代码位置；标注两个反直觉点（`Authorization` 不是我们的鉴权头、`X-Request-ID` 永远不能当凭据）。配套 [决策 57](decisions.md)（ID 的单一真相在 nginx 边界）与 RUNBOOK §7/§11c |
 | 2026-11-04 | **专门做一次「关系图」盘点**（只补图，不动代码）。新增 §2.4 依赖注入解析图（📎 实测解析顺序 `settings → db`、流式的依赖收尾排在**整条流之后**）、§2.5 `app.py` 内部调用链 + 扇入表（改一个 helper 要回归几个端点）、§7.7 错误码的**两个出口** + 每个码的产生点（`STREAM_*` 不在 `_STATUS_BY_CODE` 里）、§9.5 配置项 → 读取点、§13 运行形态（单进程 / 17·13 条路由 / 15 条 DB 连接 / 100 条上游连接 / `busy_timeout` 5s）、§14 决策 ↔ 代码 ↔ 测试对账表（空着的那几格 = 改坏没人红）。⚠️ 同时订正三处过期事实：§11 的用例数（24 → 指向 tests/README，不再抄）、§12.1 的 `flush`（已改 `commit`）、索引里「账单三态」（是四态） |
 | 2026-11-03 | **新增 §8.6「完整时序」**：三条生命线 × 十二个时刻的时序图 + 每个时刻出错会怎样（15 行矩阵）+ 账单状态机（时刻编号对应）+ 出口 × 状态全矩阵 + 三个「问题叠加」组合。⭐ 核心：**⑤（响应头发出）是「还能改状态码」与「只能往流里塞错误」的分界线**；⭐⭐ 另一个核心：**`recorded` 是锁存器** —— 一旦拿到 usage，状态就定格 `completed`，后面发生什么都改不了。📎 断开那一行按实测订正（读到 0 / 1 / 3 段就退出，三种都落 `aborted`） |
