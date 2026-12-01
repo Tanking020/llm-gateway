@@ -370,8 +370,8 @@ uv run python scripts/check.py --list    # 看每道门实际跑的命令
 | ✅ **已完成** | HTTP/ASGI 地基 → 参数与契约 → 依赖注入 → 错误处理与 `lifespan` → 中间件与 CORS → 异步正确姿势 → SSE 流式 → 上游适配器封层 → 持久化与账单 → 配置 / 日志 / 安全 → 回归测试 → CI → **容器化（镜像 + 一次性迁移 + nginx 入口）** → **访问日志带客户端 IP** → **日志 JSON 化 + 轮转** → **多租户鉴权** → **指标与告警**（[#66](docs/todos.md)）→ **压测定容量**（[#76](docs/todos.md)，[决策 51](docs/decisions.md)）→ **非流式接真上游**（[决策 53](docs/decisions.md)） |
 | 🔜 **上线前剩余（P1 / P2）** | 连接池参数按 13f 数字显式设定（[#59](docs/todos.md)）· 日配额与预算告警（门 4）· 告警接收端 Prometheus / Alertmanager（门 5）· 灰度与回滚预案（门 6，`P2`）· 数据治理：备份演练 / 保留策略 / PII（门 7）|
 | 🧾 **Step 13 收口报告** | [docs/step13-closeout.md](docs/step13-closeout.md)：交付清单 / 七道门 / 数字总表 / **未做清单** / 三处关键取舍（2026-11-21 快照，定级 **L3**） |
-| 🎯 **下一步：Step 15「Agent 运行时底座」（v2）** | 六子步 `15a`~`15f`，`15a`~`15d` 是下限、`15e`（MCP）可砍、**2027-01-15 封板**：① 垂直切片（消息协议含 `tool` role + SSE 四类事件信封 + 最小 loop + 1 个工具 + 1 条 eval）② 地基（拆 `services/` + `messages` 表 + 幂等键 + 可重放 `run_steps`）③ 正确性（工具失败三档回填 + `aborted` 记账 + 坏帧显式信号）④ 评测（20 条 golden set + `pass^k` 分桶）⑤ （可选）MCP ⑥ 收口 → 完整路线图与**终止边界**见 [docs/roadmap.md](docs/roadmap.md)，规划形状见 [docs/architecture.md §16](docs/architecture.md) |
-| 📋 **已重评并明确不做（2026-12-01）** | ❌ 独立 RAG 阶段（检索降为 `15a` 的 `search_docs` 工具）· ❌ 向量检索 · ❌ 多上游/多模型路由 · ❌ 精确缓存 / 语义缓存 · ❌ Redis 背压层 · ❌ v0 真实上线（改为可演示部署）· ⏸️ 推理服务化实验（降为选修，不占阶段编号）—— **8 项逐条含判据与重审触发条件**见 [docs/roadmap.md](docs/roadmap.md)「剩余阶段逐条重评」 |
+| 🎯 **下一步：Step 15「Agent 运行时底座」（v2）** | **2026-12-01 收缩后 ≈ 35–45 h（≈2.5–4 周），2027-01-15 硬封板**。`15-0` 探针（上游怎么流式吐 `tool_calls`）→ `15a` 协议 + 四类新帧 + 最小 loop + 2 工具 + **取消接口** + **per-run 成本上限** → `15b` 拆 `services/` + 幂等键 + 可重放 → `15c` 失败三档回填 + 记账 + 坏帧信号 → `15d` **10 条回归门禁**（报「k=3 全过」+ 失败清单，**不是 `pass^k`**）→ `15f` 收口。完整路线图、待办归属、终止边界见 [docs/roadmap.md](docs/roadmap.md)，规划形状见 [docs/architecture.md §16](docs/architecture.md) |
+| 📋 **已重评并明确不做（2026-12-01）** | ❌ 独立 RAG 阶段（检索降为 `15a` 的 `search_docs` 工具）· ❌ 向量检索 · ❌ 多上游/多模型路由 · ❌ 精确缓存 / 语义缓存 · ❌ Redis（**理由已订正**：agent 有 run state，Redis 的用途是多实例共享 state，不是背压）· ❌ v0 真实上线 · ❌ **MCP 接入（原 `15e`，整步砍掉）** · ❌ `messages` 表 · ⏸️ 推理服务化实验（降为选修，不占阶段编号）—— **逐条含判据与重审触发条件**见 [docs/roadmap.md](docs/roadmap.md)「剩余阶段逐条重评」 |
 
 完整的 102 条待办（含现状证据与档期）见 [docs/todos.md](docs/todos.md)；阶段状态见 [docs/roadmap.md](docs/roadmap.md)。
 
@@ -379,7 +379,7 @@ uv run python scripts/check.py --list    # 看每道门实际跑的命令
 
 | 想知道 | 去哪 |
 |---|---|
-| 为什么这么设计、放弃了什么、何时该重审 | [docs/decisions.md](docs/decisions.md)（67 条 ADR） |
+| 为什么这么设计、放弃了什么、何时该重审 | [docs/decisions.md](docs/decisions.md)（68 条 ADR） |
 | 系统长什么样（中间件栈 / ER / 帧序 / 状态机 / **Agent 运行时规划形状**） | [docs/architecture.md](docs/architecture.md) |
 | 端点契约与真实响应样本 | [docs/api.md](docs/api.md) |
 | 什么时候做了什么、踩了什么坑、证据 | [docs/DEVLOG.md](docs/DEVLOG.md) |

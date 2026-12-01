@@ -23,13 +23,13 @@
 | 项 | 内容 | 关联待办 | 状态 |
 |---|---|---|---|
 | `10.8` | ~~Step 10 自检（77 题）~~ | — | ⏭️ **推后**：2026-10-29 开发者决定「进度优先，自检题统一放到阶段一结束后一次过」。10.8 不再单独执行，改为**阶段一收口前置项** |
-| `Step 15a` | 垂直切片：协议 + 最小 loop + 1 工具 + 1 条 eval | — | ⬜ 未开始 |
-| `Step 15b` | 地基：拆 `services/` + `messages` 表 + 幂等键 + 可重放 | **#63 #35 #64 #65** | ⬜ 未开始 |
-| `Step 15c` | 正确性：失败三档回填 + 记账不隐形 + 坏帧信号 | **#43 #41 #69 #74** | ⬜ 未开始 |
-| `Step 15d` | 可验证：20 条 golden set + `pass^k` | — | ⬜ 未开始 |
-| `Step 15e` | （可砍）MCP 接入 | — | ⬜ 未开始 |
-| `Step 15f` | 收口封板：文档同步 + 计数守卫 | **#93 #3 #39** | ⬜ 未开始 |
-| `Step 15 内不做` | 明确不做的 5 条（理由见 roadmap） | **#32 #34 #61 #88 #100** | ⛔ **不做** |
+| `Step 15-0` | 前置探针：上游怎么流式吐 `tool_calls`（5 组） | — | ⬜ 未开始 |
+| `Step 15a` | 协议 + 四类新帧 + 最小 loop + 2 工具 + **cancel 接口** + **per-run 成本上限** + 1 eval | — | ⬜ 未开始 |
+| `Step 15b` | 拆 `services/` + 幂等键 + `run_steps` 可重放 + PII 最小化 | **#63 #64 #65** | ⬜ 未开始 |
+| `Step 15c` | 失败三档回填 + 记账 + 坏帧信号（`add_run_note` 可选） | **#43 #41 #69 #74** | ⬜ 未开始 |
+| `Step 15d` | 回归门禁：**10 条** + 「k=3 全过」+ 失败清单 | — | ⬜ 未开始 |
+| `Step 15f` | 收口封板：文档同步 + 计数守卫 | **#93** | ⬜ 未开始 |
+| `Step 15 内不做` | 明确不做的 8 条（理由见 [roadmap](roadmap.md)） | **#32 #34 #61 #88 #100 #35 #3 #39** | ⛔ **不做** |
 | `随时` | ~~`DATABASE_URL` 补进 `.env.example`~~ | **#27** | ✅ 11a 已完成 |
 
 ## 二、待办表（#1 ~ #102）
@@ -79,7 +79,7 @@
 | 32 | 🟡 **PATCH 无并发控制**：两个客户端同时改，后写覆盖前写（lost update） | PATCH 直接 `conv.title = payload.title`，无版本号 / `If-Match` 校验。将来加字段后，A 与 B 各改不同字段会互相覆盖 | **阶段 2 之后**（当前只有一个可改字段，风险低） |
 | 33 | ~~**无索引**：除主键外没有任何索引~~ | 📎 核对 `models.py`：`Index` / `unique` 出现次数均为 **0**。将来按 `created_at` 排序或按 `conversation_id` 查 `llm_calls` 会全表扫 | ✅ **已完成**（10.6a，2026-10-26）：`llm_calls.conversation_id` 已加 `index=True`，📎 实测 25 倍 |
 | 34 | 🟡 **无软删除**：`DELETE` 是真删，误删无法恢复 | `await db.delete(conv)` 直接从表里删行。⚠️ 注意：这**不影响账单**（10.6b 已改 `ondelete="SET NULL"`，计费记录保留）。📎 若要做软删除，实测代价：所有列表查询必须加 `deleted_at IS NULL`（漏一处返回已删数据）/ 外键失效（能给已软删的对话挂新计费）/ 表无限增长 / 与「被遗忘权」冲突 | **产品出现「回收站 / 撤销删除」需求时**（属产品决策，见 decisions #16 的「两个正交决策」） |
-| 35 | 🟠 **对话只有标题，没有消息内容** —— 没有 `messages` 表 | 现在 `conversations` 只有 `id` / `title` / `created_at`。`/v1/chat/stream` 完全不落库 → **这个后端还不能真正「管理对话」** | **10.6 之后 / 阶段 2**：建 `messages` 表（`conversation_id` / `role` / `content`），流式接口写用户消息 + 助手回答 |
+| 35 | 🟠 **对话只有标题，没有消息内容** —— 没有 `messages` 表 | 现在 `conversations` 只有 `id` / `title` / `created_at`。`/v1/chat/stream` 完全不落库 → **这个后端还不能真正「管理对话」** | **10.6 之后 / 阶段 2**：建 `messages` 表（`conversation_id` / `role` / `content`），流式接口写用户消息 + 助手回答 <br>⚠️ **2026-12-01 收缩：Step 15 不做**（见 [决策 68](decisions.md)）—— `run_steps.payload_json` 已是消息历史超集，agent 重放不需要 `messages` 表；本条是 **`/v1/chat/*` 的产品缺口**，与 agent 无关。真实用户要看历史对话时再提 |
 | 36 | 🟡 **无认证 / 鉴权**：任何人知道 URL 就能删任何对话 | 所有 `/v1/conversations` 接口零鉴权；也没有「对话归属哪个用户」的字段 | ✅ **已解决（13d-1 + 13d-2，2026-11-17）** —— 原记录如下：**`P1` · Step 13 部署前**（2026-11-01 评审从「阶段 3」提前）：至少加 API key 头校验；正式版需用户表 + `owner_id`（`owner_id` 越晚加越贵 —— 现在只有 1 张业务表、5 个端点）。⭐ **2026-11-17 补一条硬约束**：**鉴权凭据必须放「自定义请求头」（`X-API-Key` / `Authorization`），不要用 Cookie** —— 用头 = 跨站页面无法代用户发出请求（自定义头会触发预检，非白名单源被 400 拦掉）；改用 Cookie 就**必须**同时上 `SameSite=Lax/Strict` + CSRF token + `Origin` 校验三件套（见 knowledge-digest（`notes/knowledge-digest.md`） 2026-11-17 那条）。📎 现状实测：无 cookie、JSON-only，简单请求会被 422 挡下，所以今天**没有** CSRF 面（但也没有任何鉴权）。**落地证据**：`users` + `api_keys`（只存 sha256，决策 40）→ `require_user` / `CurrentUserDep` + `conversations.owner_id NOT NULL`（决策 41）→ 📎 真进程：无/错 key 401、bob 读改删 alice 的对话全 404、`total=0`；守卫 `test_source_rules` 断言「除白名单外每个路由都声明 `CurrentUserDep`」。**13d-5 ✅ 2026-11-18**：签发 / 列示 / 撤销三条命令 `python -m app.keys create/list/revoke`（📎 端到端：CLI 签发的 key → 真 uvicorn 200/201；撤销后立刻 401） |
 | 37 | ~~🟡 **无速率限制**：会被刷爆（真金白银）~~ | 📎 原状：`/v1/chat` 与 `/v1/chat/stream` 每次调用都花钱，但一个循环就能烧完余额 | ✅ **已解决（2026-11-18，13d-4 / 决策 42）**：进程内**令牌桶**（`monotonic`，`clock` 可注入）挂在 `require_user` 里，**按 user 计**（不按 key，否则多开几把就把配额翻倍），默认 **60 次/分 + 突发 20**，超限 **429 `RATE_LIMITED` + `Retry-After`**；📎 真 uvicorn：alice 第 4 次 429 + `Retry-After=60`，bob 同时打 200。⚠️ **仍未做（转 #76 / 13a）**：① 多进程/多实例下配额是 N 倍 → 网关层 `limit_req` 或 Redis；② **日配额**（按 token 汇总，需先给 `llm_calls` 补 `owner_id`）；③ 未登录请求（按 IP）不限 |
 | 38 | 🟢 **无请求体大小限制**：超大 body 会占满内存 | ✅ **已解决**（2026-11-04，12g-3）：`schemas.py` 加三个常量 —— `MAX_CONTENT_CHARS=20_000`（单条）、`MAX_MESSAGES=100`（条数）、`MAX_TOTAL_CHARS=60_000`（**合计**，靠 `@model_validator(mode="after")`）。📎 实测边界：`20000` 过 / `20001` 422 `string_too_long` / `100 条` 过 / `101 条` 422 / 合计 8 万字符 422 `value_error`。⭐⭐ 只有「合计」那条真正封住成本 —— 单条 × 条数 = 200 万字符是**合法输入的乘积**。⚠️ 网关层（nginx `client_max_body_size`）仍建议加（防超大体在解析前就占内存）→ 划归 Step 13 | **已完成（应用层）** |
