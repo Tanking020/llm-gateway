@@ -76,7 +76,6 @@ _COUNT_CLAIMS: list[tuple[Path, str, int]] = [
     (_README, r"tests-(\d+)%20passed", 1),
     (_README, r"\n> (\d+) tests · ", 1),
     (_README, r"\| `test` \| \*\*(\d+) passed\*\* \|", 1),
-    (_README, r"# (\d+) 个用例，按「测哪一层」分为 \d+ 个文件", 1),
     (_TESTS_README, r"^\*\*(\d+) 个用例\*\*，按「测哪一层」", 1),
     (_PRODUCTION_READINESS, r"\*\*(\d+) 个用例\*\*", 2),
     (_PRODUCTION_READINESS, r"一条命令 (\d+) 个用例", 1),

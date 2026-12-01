@@ -157,24 +157,67 @@ uv run alembic downgrade base && uv run alembic upgrade head
 
 > 判据：**换个项目，这条还对吗？** 对 → 不写进本仓库（属跨项目笔记）；不对 → `docs/`。
 
-| 你做了 | 必须更新 |
+### 6.1 同步矩阵
+
+> **两层的区别**：`docs/` 是**交付物**（随仓库发布、会被当语料检索、**有守卫**）；
+> `llm-gateway-notes/` 是**过程笔记**（工作区外、不发布、**无守卫**，决策 61）。
+> ⚠️ 因此：**事实以 `docs/` 为准**，notes 里只写「为什么 / 怎么讲」，**不复制 `docs/` 的表格与数字**。
+> 两边冲突时按 `docs/` 改 notes，而不是反过来。
+
+| 触发（你做了什么） | 项目内必须更新（**`docs/` 为重点**） | 外部 notes（建议，无守卫） | 守卫 |
+|---|---|---|---|
+| 完成一个工作单元 | [docs/DEVLOG.md](docs/DEVLOG.md) §一 追加一行（单元号 / 日期 / 做了什么 / 证据 / 关联编号）；**单元号递增不复用** | — | ⚠️ 无（编号连续性**未**钉） |
+| 关闭一条待办 | [docs/todos.md](docs/todos.md) 对应行改 `✅ 已解决（单元号，日期）` + 证据 | — | ✅ `test_doc_sync`（条数 + 编号连续 + 引用存在） |
+| 新增 / 拆分待办 | [docs/todos.md](docs/todos.md) 尾部追加编号，**编号永不重用**；头部「共 N 条」同步 | — | ✅ `test_doc_sync` |
+| 做一个取舍 / 改设计 | [docs/decisions.md](docs/decisions.md) **三处同时改**：正文加一条（五段）+ 顶部索引表加一行 + 头部「共 N 条」 | 对应专题（为什么 / 怎么讲） | ✅ `test_doc_sync`（计数 + 索引↔正文一一对应） |
+| 踩了一个可复现的坑 | [docs/DEVLOG.md](docs/DEVLOG.md) §三 加 `K<n>`（**写出复现方式**）+ §三 标题的 `K1..KN` 范围 | 原理笔记（机制层面） | ✅ `test_doc_sync`（K 范围 + 引用存在） |
+| 改了**接口形状** | [docs/architecture.md](docs/architecture.md) + [docs/api.md](docs/api.md) | — | ✅ `test_docs_contract` |
+| ↳ 「接口形状」包括：端点增删、**新增必填请求头 / 字段**、**新增错误码或状态码**、响应字段增删 | 同上（📎 2026-11-17 教训：`architecture.md` 改了、`api.md` 漏了 → 文档里 curl 示例全部会 401） | — | 同上 |
+| 改了**数据结构** | [docs/architecture.md](docs/architecture.md) ER + 新迁移文件 | — | ✅ `test_migrations` |
+| 改了**部署形态**（compose / nginx / 端口 / 网络 / 卷） | [docs/architecture.md](docs/architecture.md) §13.5 + [docker-compose.yml](docker-compose.yml) 的 `【注意】` + [docs/dev-environment.md](docs/dev-environment.md) §8.0d | — | ✅ `test_docker_assets` |
+| 改了**日志字段或格式** | [docs/architecture.md](docs/architecture.md) §10.3 字段表；⚠️ **别在 `api.md` 抄一份** | — | ✅ `test_log_json` |
+| 改了**端点 / 错误码 / 加删测试** | [README.md](README.md) + [tests/README.md](tests/README.md) + [docs/production-readiness.md](docs/production-readiness.md) 的**用例数** | — | ✅ `test_docs_contract`（决策 49） |
+| 改了**阶段进度 / 排期 / 待办归属** | [docs/roadmap.md](docs/roadmap.md)；⚠️ 归属写 roadmap，**编号与现状只写 todos** | stage2 计划与论证 | 🟡 部分（子步编号存在性） |
+| **在 `architecture.md` 里写还没实现的东西** | 该节**标题与首段双标** `⬜ 未实现` / `🔴 这是规划`，并写「完成后按实际产物订正」 | — | ✅ `test_doc_sync`（§16 标题必须有未实现标记） |
+| 改了**协作约定** | [AGENTS.md](AGENTS.md)（人与 AI 的共同约定）；质量门仍以本文件 §2 为准 | `ai-collaboration.md`（SOP 展开版） | ⚠️ 无 |
+| 改了**质量门命令 / 参数** | 只改 [scripts/check.py](scripts/check.py) 的 `GATES` 一处；CI 与各文档只调用它 | — | ✅ `test_ci_runs_gate_script_not_bare_commands` |
+| 改了**版本号 / 发版** | 只改 [pyproject.toml](pyproject.toml) 一处 + [CHANGELOG.md](CHANGELOG.md) | — | ✅ `test_openapi_version_comes_from_the_packaging_metadata` |
+| **改了 `docs/` 任何文件的正文**（措辞 / 增删章节） | 见 §6.3 —— `docs/` 同时是 **eval 语料**，改完要重建索引 | — | ⚠️ 无（**规划中**） |
+| 学到一条跨项目结论或原理 | **不属于本仓库** —— 写进 notes，不要写进 `docs/` | 对，写这里 | — |
+
+### 6.2 哪些地方最容易漂移（按实测排序）
+
+> 排序依据是**本项目真实发生过的漂移次数**，不是猜的。
+
+| # | 位置 | 为什么容易漂 | 现状 |
+|---|---|---|---|
+| 1 | **计数类**（「共 N 条 ADR / 待办」写在头部 + README 两处） | 一处事实三个副本，改一处必漏两处 | ✅ **已钉**（`test_doc_sync`）。📎 2026-12-01 实测漂过：头部 101 / 实际 102 |
+| 2 | **编号类**（待办编号、坑 `K<n>`、ADR 编号） | 删一行/合并一行时**整行被吞**，编号从此不存在而引用还在 | ✅ **已钉**（编号连续 + 引用存在）。📎 2026-12-01 实测漂过：一次编辑吞掉 #36 整行 |
+| 3 | **索引类**（`decisions.md` 顶部索引表 ↔ 正文） | 加 ADR 时只写正文，忘了加索引 → 按关键词扫索引的人找不到 | ✅ **已钉**（一一对应） |
+| 4 | **状态类**（`roadmap.md` 子步的 ⬜/✅ ↔ `DEVLOG.md` 是否有对应单元） | 做了但没改状态，或改了状态但没记单元 | ⚠️ **未钉**（语义判断，成本高；靠每轮收口 checklist） |
+| 5 | **措辞类**（同一事实在两处散文里描述） | 改了一处描述、另一处还是旧说法（📎 2026-11-21 体检抓到 5 处） | 🟡 靠 §6 的「单一真相」原则 + 体检 |
+| 6 | **`docs/` ↔ `notes/`** | 跨仓库，**无法守卫**；且 notes 里爱抄表格 | ⚠️ **无守卫**，只能靠 §6.1 开头那条「notes 只写为什么，不抄表格」 |
+| 7 | **`architecture.md` 的规划章节** | 写完代码忘了去掉「未实现」标记 → 文档变谎话 | ✅ **已钉**（§16 标题标记） |
+
+⭐ **规律**：**凡是「同一事实有多份副本」的地方，一定漂。**
+所以治理方向不是「更仔细」，而是**减少副本**（收敛成单一真相）或**让副本自动同步**（守卫）。
+
+### 6.3 `docs/` 同时是 eval 语料（`15a` 起生效）
+
+`search_docs` 工具检索的语料就是 `docs/*.md`。这带来一个新的耦合：
+
+| 事实 | 后果 |
 |---|---|
-| 完成一个工作单元 | [docs/DEVLOG.md](docs/DEVLOG.md) §二追加一行（日期 / 做了什么 / 证据 / 关联编号） |
-| 修了一个待办 | [docs/todos.md](docs/todos.md) 对应行改成 `✅ 已解决（单元号，日期）` |
-| 发现新缺陷 | 先在 [docs/todos.md](docs/todos.md) 登记编号，**编号永不重用** |
-| 做了一个取舍 | [docs/decisions.md](docs/decisions.md) 加一条 ADR（五段：背景 → 方案对比 → 决定 → **代价** → 重审条件） |
-| 改了接口形状 / 中间件 / 状态机 | [docs/architecture.md](docs/architecture.md) + [docs/api.md](docs/api.md) |
-| ↳ 其中**「接口形状」包括**：端点增删、**新增必填请求头 / 请求体字段**、**新增错误码或状态码**、响应字段增删 | 同上（📎 2026-11-17 教训：13d-2 加了 `X-API-Key` + 401，`architecture.md` 改了，`api.md` 漏了 → 文档里的 curl 示例全部会 401） |
-| 改了**部署形态**（compose / nginx / 端口 / 网络 / 卷） | [docs/architecture.md](docs/architecture.md) §13.5 时序图 + `docker-compose.yml` 里的 `【注意】` + [docs/dev-environment.md](docs/dev-environment.md) §8.0d + `tests/test_docker_assets.py` 的守卫 |
-| 改了**日志字段或格式** | [docs/architecture.md](docs/architecture.md) §10.3 字段表 + `tests/test_log_json.py`；⚠️ 别在 `api.md` 里抄一份字段清单（单一真相） |
-| 改了**端点 / 错误码 / 加删测试** | `tests/test_docs_contract.py` 会**直接变红**点名哪一处没同步（决策 49）：`api.md` 的错误码表与端点表、`README` / `tests/README` / `production-readiness` 里的用例数。⚠️ 单独跑该文件时两条计数用例会 skip（子集运行），`-rs` 可看原因 |
-| 踩了一个可复现的坑 | [docs/DEVLOG.md](docs/DEVLOG.md) §三 加一行（`K<n>`），**写出复现方式** |
-| 学到一条跨项目结论或原理 | **不属于本仓库** —— 写进跨项目笔记，不要写进 `docs/` |
-| 改了阶段进度 / 排期 / 待办归属 | [docs/roadmap.md](docs/roadmap.md)；⚠️ 待办的**归属**写在 roadmap，**编号与现状**只写在 [docs/todos.md](docs/todos.md)（别在 roadmap 里复述待办内容） |
-| **在 architecture.md 里写还没实现的东西**（规划形状 / 目标架构） | 必须在该节标题与首段**双标** `⬜ 未实现` / `🔴 这是规划`，并写清「完成后按实际产物订正」。⚠️ 理由：`architecture.md` 的契约是「每张图都能在代码里对上」，无标注的规划会变成谎话 → 📎 现有实例：[§16 Agent 运行时层](docs/architecture.md) |
-| 改了协作约定 | [AGENTS.md](AGENTS.md)（AI 与人的共同约定；质量门仍以本文件 §2 为准） |
-| 改质量门的命令 / 参数 | 只改 `scripts/check.py` 的 `GATES` 一处（决策 63）；CI 与各文档只调用它 —— 在 `ci.yml` 里裸写 `ruff` / `mypy` / `pytest` 会被 `test_ci_runs_gate_script_not_bare_commands` 拦下 |
-| **改版本号 / 发版** | 只改 [pyproject.toml](pyproject.toml) 一处 —— 运行时从打包元数据读（`app/api/app.py` 的 `_app_version()`），`uv lock` 会同步 `uv.lock`；同时补 [CHANGELOG.md](CHANGELOG.md)。⚠️ **不要在代码里写死版本号**，`test_openapi_version_comes_from_the_packaging_metadata` 会红 |
+| 改 `docs/` 正文 → 索引过期 | 改完必须**重建索引**，否则检索到旧内容 |
+| `docs/DEVLOG.md` 每次提交都在变 | **不进语料**（否则索引永远过期，且 200+ 条流水是噪音） |
+| `docs/todos.md` 里大量「已解决」条目 | 语料价值低（检索会命中过期结论）→ **默认排除**，或只索引未关闭的 |
+| eval 里断言「查某词必须命中某条」 | **依赖 `docs/` 的措辞** → 措辞一改 case 就红。⭐ 所以 eval 至少要有一条**不依赖具体措辞**的断言（如断言 `ok=true` + 命中数 > 0） |
+
+⭐ **语料边界先定死**（写进 `15a`/`15d` 的实现，不要边写边商量）：
+`docs/*.md` **排除** `DEVLOG.md` 与 `todos.md`，其余全进。
+判据：**这个文件进入语料后，会不会因为它频繁变动而让索引长期失效？** 会 → 排除。
+
+---
 
 **单一真相**：一条事实只在一个文件里展开，其它地方只引用编号（`#38` / `决策 28` / `坑 K7` / `1.138`）。
 判据：**改一处会不会漏另一处？** 会 → 说明写重复了。
