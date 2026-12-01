@@ -165,14 +165,39 @@
 
 | 序 | 子步 | 做什么 | 关联待办 | 完成判据 | 硬依赖 |
 |---|---|---|---|---|---|
-| **15a** | **垂直切片：一条 agent 请求跑通** | ① 消息协议扩展（`role` 加 `tool`、加 `tool_calls`/`tool_call_id`、`content` 允许 `None`）② SSE 四类事件信封 ③ 最小 loop（单轮无历史、`max_turns=2`、四分支）④ **2 个只读工具**（评估见**上节**「15a 的工具选择」）：`search_docs`（FTS5 `trigram` ≥3 字 + `LIKE` 兜底 2 字词）与 `get_usage`（**必须带 `owner_id`**）⑤ `runs` 表（只存元数据）⑥ **1 条 eval case** | — | ① 一条 `curl` → 模型请求工具 → 工具执行 → 回填 → 模型给出终答；② 库里 1 条 `runs` + **≥3 条 `run_steps`**（模型调用 / 工具调用 / 工具结果**各记一条**）；③ `eval run` 输出 `pass^3` 而不是单次 PASS；④ 模型**不调用**工具时也能正常出终答；⑤ **跨用户调 `get_usage` 拿不到别人的账单**（用 B 的 `conversation_id` + A 的 key → 工具返回空/错误，不是数据） | — |
-| **15b** | **地基：可多轮、可重放、不重复计费** | ① [**#63**](todos.md) 拆 `services/`（否则 `app.py` 必爆）② [**#35**](todos.md) `messages` 表 ③ [**#64**](todos.md) 幂等键 ④ `run_steps` 完整化（`payload_json` 可重放）⑤ [**#65**](todos.md) 的 **PII 部分**（脱敏 + 保留期限） | **#63 #35 #64 #65** | ① 多轮对话落库可回读；② 同一幂等键发两次 → 上游只被调用**一次**（📎 计费行数 = 1）；③ 流断开后能用 `run_id` 从 `run_steps` **重放到最后一个完整 step**（不是从头再跑；半截的模型流不重放）；④ `alembic check` 无漂移 | 15a |
-| **15c** | **正确性：失败可回灌 + 记账不隐形** | ① 工具失败**三档**回填（可重试 / 可回灌 / 不可恢复）② [**#43**](todos.md) `aborted` 行记 `prompt_tokens` ③ [**#41**](todos.md) `LlmCall` 出参 schema ④ [**#69**](todos.md) 坏帧**显式信号** ⑤ [**#74**](todos.md) 变异测试补一条 | **#43 #41 #69 #74** | ① 工具参数错时模型能**自我修正**（eval 里有专门 case，不是口头保证）；② `aborted` 行 `prompt_tokens ≠ 0`；③ 丢帧时客户端收到**显式信号**（`run_end.dropped_frames > 0` 或独立 `data_loss` 事件），**且不中止整条流** —— 中止的代价见 [#69](todos.md)，不要重复踩；④ **`commit` 调用计数**能被断言（monkeypatch 包一层计数）：`record_usage` 从 `commit()` 改回 `flush()` 会让计数断言变红。⚠️ 这正是 [#74](todos.md) 的难点 —— **断言「最终状态」对这个变异无效**，必须断言「调用了几次」 | 15a |
-| **15d** | **可验证：评测闭环** | ① 20 条 golden set（**从已发现的故障模式来**，不凭空写）② `pass^k` + 分桶 + 失败归因 ③ 改 prompt / 模型 / 参数前后**能对比** | — | ① 一条命令出报告（含分桶与 `pass^k`）；② **改坏一处能让报告变红**（变异验证，不是只看它全绿）；③ 二版与一版数字可比 | 15a·15b·15c |
+| **15-0** | **前置探针：上游到底怎么吐 `tool_calls`**（⭐ 面试官视角评估后新增，**必须先做**） | 对**真实上游**跑 5 组探针并落档：① 非流式 `tools` 响应形状 ② **流式 `delta.tool_calls` 分片形状**（是否分 `index`/`id`/`name`/`arguments`，如何交错）③ **一次响应返回 2 个并行 `tool_calls`** ④ 回填后上游是否接受（`assistant` 带 `tool_calls` + `role:"tool"` + `tool_call_id`）⑤ 是否支持 `tool_choice` / `parallel_tool_calls` | — | ① 5 组真实帧序列**贴进 [architecture §8.2](architecture.md)** 作为新增帧形状（📎 真上游输出，不是推断）<br>② 若上游**不吐** `tool_calls` → **立即停**，改方案再谈（不许先写代码后验证）<br>③ 探针脚本落 `scripts/probe_tool_calls.py`（可重跑） | — |
+| **15a** | **垂直切片：一条 agent 请求跑通** | ① 消息协议扩展（`role` 加 `tool`、加 `tool_calls`/`tool_call_id`、`content` 允许 `None`；**`assistant` 的 `tool_calls` 必须能回传**）② **四类新帧**（沿用现有 `data:` + 单键约定，见 §16.4）③ 最小 loop（`max_turns=4`、四分支）④ **2 个只读工具**（评估见上节）：`search_docs` 与 `get_usage`（**必须带 `owner_id`**）⑤ `runs` 表 ⑥ **1 条 eval case** ⑦ **新建独立子包 `src/app/agent/`**，`app.py` 只加一条薄路由 | — | ① 一条 `curl` → 模型请求工具 → 工具执行 → 回填 → 模型给出终答；② 库里 1 条 `runs` + **≥3 条 `run_steps`**（模型调用 / 工具调用 / 工具结果**各记一条**）；③ `eval run` 输出 `pass^3` 而不是单次 PASS；④ 模型**不调用**工具时也能正常出终答；⑤ **跨用户调 `get_usage` 拿不到别人的账单**（用 B 的 `conversation_id` + A 的 key → 工具返回空/错误，不是数据）；⑥ **两级 Map 有确定性用例**：用已有 `scripts/fake_upstream.py` 构造「两个 `tool_calls` 交错分片」，断言拼装后 `name`/`id`/`arguments` 三者都正确 | **15-0** |
+| **15b** | **地基：可多轮、可重放、不重复计费** | ① [**#63**](todos.md) 拆 `services/`（**只搬既有逻辑，不动 `agent/`**）② [**#35**](todos.md) `messages` 表 ③ [**#64**](todos.md) 幂等键（**流式下的语义要先定**：in-flight 重复 → `409`；已完成 → 返回存的 `run_id`，不重跑）④ `run_steps` 完整化（`payload_json` 可重放）⑤ [**#65**](todos.md) 的 **PII 部分** | **#63 #35 #64 #65** | ① 多轮对话落库可回读；② 同一幂等键发两次 → 上游只被调用**一次**（📎 计费行数 = 1）；③ 流断开后能用 `run_id` 从 `run_steps` **重放到最后一个完整 step**；④ `alembic check` 无漂移 | 15a |
+| **15c** | **正确性：失败可回灌 + 记账不隐形** | ① 工具失败**三档**回填 ② [**#43**](todos.md) `aborted` 记 `prompt_tokens` ③ [**#41**](todos.md) `LlmCall` 出参 schema ④ [**#69**](todos.md) 坏帧**显式信号** ⑤ [**#74**](todos.md) 变异测试 ⑥ **补齐 §16.2 里剩余终止条件**（连续错误 ≥3 → `error_threshold`；per-run token/成本预算 → `budget_exceeded`） | **#43 #41 #69 #74** | ① 工具参数错时模型能**自我修正**（eval 里有专门 case）；② `aborted` 行 `prompt_tokens ≠ 0`；③ 丢帧时 `run_end.dropped_frames > 0` **且不中止整条流**；④ **`commit` 调用计数**能被断言（`flush` 变异会让它变红）；⑤ 超预算与连续错误两个终止原因**各有一条能变红的用例** | 15a |
+| **15d** | **可验证：评测闭环** | ① 20 条 golden set（**从已发现的故障模式来**）② `pass^k` + 分桶 + 失败归因 ③ 改 prompt / 模型 / 参数前后**能对比** ④ **成本策略**：常规回归走 `fake_upstream`，只有一个子集打真上游 | — | ① 一条命令出报告（含分桶与 `pass^k`）；② **改坏一处能让报告变红**；③ 二版与一版数字可比；④ 📎 报告里给出「本次跑了多少次真实上游调用 / 花了多少 token」 | 15a·15b·15c |
 | **15e** | **（可选）MCP 接入** | `tools/list` 发现 + `tools/call` 调用 + `content[]` / `isError` 映射 | — | 从**真实 MCP server** 发现工具并成功调用一次（📎 打印 server 返回的 `content[]`） | 15d |
 | **15f** | **收口封板** | ① [§16](architecture.md) 去掉 🔴 规划标记 ② [api.md](api.md) 补新端点 ③ README / DEVLOG 同步 ④ [**#93**](todos.md) 计数守卫 ⑤ [**#3**](todos.md) / [**#39**](todos.md)（**仅当 15e 引入了多模型**才做） | **#93 #3 #39** | ① 五道门全绿；② `test_docs_contract` 过；③ §16 无「未实现」字样 | 15a~15d |
 
 ⭐ **15e 是可砍项，不是必需项** —— 它只增加「协议广度」，不增加「可靠性纵深」。有时间做，没时间跳过不影响封板。
+
+---
+
+### 阶段 2 设计的面试官视角自评（2026-12-01）
+
+> 用「面试官会从哪儿下手捅」的标准过了一遍。**9 条问题，其中 3 条是 P0**（不修会导致返工或做不出来）。
+> 这一节的价值不是「自我表扬」，而是**把会被追问的点提前答掉**，以及**承认哪些仍是假设**。
+
+| # | 问题（面试官会怎么问） | 严重度 | 处置 |
+|---|---|---|---|
+| 1 | **「你凭什么认为上游会流式吐 `tool_calls`？」** —— 全仓库 `grep tool_calls` **零命中**，整个设计的第一个事实**从未验证过**，16.3 的分片形状、16.4 的帧、15a 的拼装全部建在这个假设上 | 🔴 **P0** | 新增 **`15-0` 探针步**，先对真实上游跑 5 组并落档；**不吐就立即停，改方案再谈** |
+| 2 | **「你的帧和现有帧是一套机制吗？」** —— §16.4 原写 `event: tool_call`（**SSE 命名事件**），而现有 8 种帧全是 `data:` + JSON 单键（📎 源码实测：`status`/`delta`/`finish_reason`/`usage`/`error`）。用 `EventSource.onmessage` 的客户端**收不到命名事件** —— 这是我自己文档里的矛盾 | 🔴 **P0** | 改为**沿用 `data:` + 单键**（`{"tool_call": {…}}`），§16.4 已重写 |
+| 3 | **「多轮加起来 120 秒够吗？」** —— 现有 `upstream_total_timeout=120` 是**单次调用**预算，nginx `proxy_read_timeout=130`。agent 跑 4 轮 + 2 次工具**很容易超**，客户端会在 130 秒被 nginx 切断，而服务端还以为是客户端断开 | 🔴 **P0** | 新增 [§16.9](architecture.md)：**per-run 死线**（默认 180 s）+ nginx 提到 200 s + **时间预算反推 `max_turns`** |
+| 4 | **「8 条终止条件，哪条代码实现了？」** —— §16.2 列了 `budget_exceeded` / `awaiting_approval` / `model_refused` 等，但**没有任何子步认领它们**，属于孤儿需求 | 🟠 P1 | 15c 补 `error_threshold` + `budget_exceeded`；`awaiting_approval` / `model_refused` **明确标 Step 15 不做**（见 §16.2 归属列） |
+| 5 | **「你说 tracer bullet 代码要留，可 `15a` 塞进 `app.py`、`15b` 又要拆它 —— 那 `15a` 写的不是要扔？」** —— 这是我方案里真实的张力 | 🟠 P1 | **`15a` 就新建 `src/app/agent/` 子包**，`app.py` 只加一条薄路由；`15b` 拆 `app.py` 时**不动 `agent/`** → 两者解耦 |
+| 6 | **「两级 Map 你怎么确定它是对的？」** —— 真实上游吐单片还是多片交错**不可控**，靠运气测不到 | 🟠 P1 | 用**已有** `scripts/fake_upstream.py` 构造「两个 `tool_calls` 交错分片」，断言 `id`/`name`/`arguments` 三者，写成确定性用例 |
+| 7 | **「工具结果怎么回填？」** —— 协议要求**先把 assistant 的 `tool_calls` 原样回传**，再跟 `role:"tool"` + `tool_call_id` 的消息。只发 tool 消息会被上游 400 | 🟠 P1 | 写进 15a 的「消息协议扩展」交付项，并由 `15-0` 第 ④ 组探针实测确认 |
+| 8 | **「20 条 × `pass^3` × 多轮，跑一次多少钱多少时间？」** —— 粗算 20×3×4 ≈ **240 次模型调用**，真上游跑不起 | 🟡 P2 | 15d 明确成本策略：**常规回归走 `fake_upstream`**，只有一个子集打真上游；报告里必须给出「本次真实调用次数 / token」 |
+| 9 | **「客户端重试怎么办？」** —— 流式下幂等键语义没定：in-flight 重复该拒还是等？ | 🟡 P2 | 15b 定死：**in-flight → `409`**；**已完成 → 返回原 `run_id`，不重跑** |
+
+⚠️ **仍然只是假设、Step 15 不打算消除的三条**（诚实记录，不粉饰）：
+① 上游 `tool_calls` 的**稳定性**（同一 prompt 是否总吐同一分片形态）—— `15-0` 只验一次；
+② 模型在 `max_turns=4` 内**收敛**的能力 —— 靠 15d 的 `pass^k` 量化，不靠事前保证；
+③ `search_docs` 的**召回质量** —— 语料是自撰文档，eval 用未见过的提问缓解，**不等于消除**（[决策 67](decisions.md) 代价已记）。
 
 ---
 

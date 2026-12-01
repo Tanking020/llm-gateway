@@ -1940,18 +1940,21 @@ POST /v1/chat/stream              POST /v1/agent/run
 
 **终止条件清单**（不只 `max_turns`）：
 
-| # | 条件 | `termination_reason` |
-|---|---|---|
-| 1 | 模型不再请求工具 + 输出合法 | `final` |
-| 2 | `turn > max_turns` | `max_turns` |
-| 3 | 连续工具失败 ≥ N 次 | `error_threshold` |
-| 4 | token / 成本超预算 | `budget_exceeded` |
-| 5 | 需人工确认（写操作） | `awaiting_approval` |
-| 6 | 模型拒绝 / 输出非法 | `model_refused` |
-| 7 | 客户端断开 | `cancelled` |
-| 8 | 上游超时 | `timeout` |
+| # | 条件 | `termination_reason` | 由哪一步实现 |
+|---|---|---|---|
+| 1 | 模型不再请求工具 + 输出合法 | `final` | **15a** |
+| 2 | `turn > max_turns` | `max_turns` | **15a** |
+| 3 | 连续工具失败 ≥ N 次 | `error_threshold` | **15c** |
+| 4 | token / 成本超预算 | `budget_exceeded` | **15c** |
+| 5 | 模型拒绝 / 输出非法 | `model_refused` | ❌ **Step 15 不做**（记录在案，不实现） |
+| 6 | 需人工确认（写操作） | `awaiting_approval` | ❌ **Step 15 不做**（工具全只读，没有需要确认的动作） |
+| 7 | 客户端断开 | `cancelled` | **15a**（沿用现有断开路径） |
+| 8 | 上游超时 / 超 per-run 死线 | `timeout` | **15a**，见 §16.9 |
 
 ⚠️ **只有 #1 是"成功"**，其余都是"有原因地停下" —— 这个区分必须落在 `termination_reason` 上，否则评测无法归因。
+
+⚠️ **每条都必须有归属**：列在这里却没任何一步实现 = 孤儿需求。
+初版有 3 条（#5 #6 与 #4）没有归属，2026-12-01 评估时补上 —— #4 交给 15c，#5 #6 明确不做。
 
 ### 16.3 工具调用分片拼装：两级 Map
 
@@ -1983,19 +1986,25 @@ Map< choice.index , Map< tool_call.index , {id, name, args} > >
 | **转发与聚合是两条独立路径** | 若让 usage 聚合 gate 转发，分片形态会被改变（218 片压成 10 片） |
 | **`delta.tool_calls` 可能是单对象而非数组** | 只处理数组会在单对象时**静默丢弃**工具调用 |
 
-### 16.4 SSE 事件信封（agent 版）
+### 16.4 新增四类帧（**沿用 `data:` + JSON 单键，不用 SSE 命名事件**）
 
-在现有帧之外新增四类（**都是在 `data:` 里的 JSON，不改 SSE 机制**）：
+⚠️ **这一节在 2026-12-01 被订正过**：初版写成 `event: tool_call`（SSE 命名事件），与现有机制冲突 ——
+📎 源码实测：现有 8 种帧**全部**是 `data: ` + JSON，**靠 JSON 里的单键区分类型**
+（`status` / `delta` / `finish_reason` / `usage` / `error`），**一个 `event:` 都没有**。
+若改用命名事件，用 `EventSource.onmessage` 的客户端**收不到**（`onmessage` 只派发无名事件）。
 
-| event | 帧体（示意） | 何时发 |
-|---|---|---|
-| `run_start` | `{"run_id":"r_xxx","max_turns":10}` | loop 开始前 |
-| `tool_call` | `{"step":1,"tool":"get_weather","args":{...},"call_id":"call_a"}` | 分片拼装完成、开始执行时 |
-| `tool_result` | `{"step":1,"call_id":"call_a","ok":true,"elapsed_ms":120}` | 工具返回后 |
-| `run_end` | `{"run_id":"r_xxx","termination_reason":"final","turns":2,"tokens":1234,"dropped_frames":0}` | loop 结束后 |
+| 帧体（示意） | 何时发 |
+|---|---|
+| `{"run_start": {"run_id": "r_xxx", "max_turns": 10}}` | loop 开始前 |
+| `{"tool_call": {"step": 1, "tool": "get_usage", "args": {…}, "call_id": "call_a"}}` | 分片拼装完成、开始执行时 |
+| `{"tool_result": {"step": 1, "call_id": "call_a", "ok": true, "elapsed_ms": 120}}` | 工具返回后 |
+| `{"run_end": {"run_id": "r_xxx", "termination_reason": "final", "turns": 2, "tokens": 1234, "dropped_frames": 0}}` | loop 结束后 |
 
 ⚠️ **`args` 在 `tool_call` 帧里发的是拼装完成后的完整对象**，不是分片 —— 客户端不需要自己拼。
-（分片只在网关内部存在；如果将来要给客户端增量，另开 `tool_call_delta`，不复用这个。）
+（分片只在网关内部存在；若将来要给客户端增量，另开 `tool_call_delta` 键，不复用这个。）
+
+⭐ 判据：**新帧必须能被现有客户端解析器"忽略而不崩"** —— 旧客户端不认识 `tool_call` 键，但它已经认识了
+「`data:` + JSON」这个外层，所以最坏情况是**多一条它用不上的帧**，而不是连接报错。这就是不用命名事件的理由。
 
 ### 16.5 数据模型：run / step / tool_call
 
@@ -2094,12 +2103,28 @@ query 有效字符数 < 3  →  LIKE '%q%'（全表扫，5381 行时无感）
 ⚠️ **这一条的失效方式极隐蔽**：建表成功、`MATCH` 不报错，只是**结果为空** ——
 与「语料里真的没有」长得一模一样。见坑 [K103](DEVLOG.md)。
 
+### 16.9 agent 场景下必须重新定义的四个量（⬜ 规划）
+
+> 现有 [§13.3](architecture.md) 的五层上限与四个超时参数都是按**单次调用**定的。
+> 一个 run = N 次模型调用 + M 次工具执行，**直接把 N 倍时间塞进原来的预算里会撑爆**。
+
+| 量 | 现状（单次调用） | agent 场景要改成 | 不改会怎样 |
+|---|---|---|---|
+| **上游总预算** | `upstream_total_timeout=120` | 拆成 **per-call**（保持 120）+ **per-run 死线**（默认 **180**） | 4 轮 × 每次接近 120s → 客户端等 8 分钟；实际会被 nginx 先切断 |
+| **nginx `proxy_read_timeout`** | **130** | **200**（> per-run 180） | 📎 达到 130s 时 nginx 直接断开连接，**服务端只看到"客户端断开"**，会记成 `cancelled` 而不是 `timeout` —— 排障方向完全错 |
+| **并发闸门（L1 = 4）** | 每个请求占一个信号量许可 | **按「每次模型调用」取许可**，不是整条 run 占用 | 若整条 run 占用：4 个 agent 并发就把闸门占满，而它们大部分时间在**等工具**，上游其实空闲 → 吞吐掉 N 倍 |
+| **`max_turns`** | — | 不是常数，要**由时间预算反推**：`max_turns ≈ per_run_deadline / p95_单轮耗时` | 写死 10 而单轮 p95 已 30s → 死线永远先到，`max_turns` 变成死代码 |
+
+⚠️ **顺序要求**：`15-0` 先测出**单轮 p95 耗时**，per-run 死线与 `max_turns` 才有依据。
+在这之前写的数字都是猜的 —— 所以本节的 **180 / 200 是待验证的初值**，⚠️ 未实测。
+
 ---
 
 ## 更新日志
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-01 | **面试官视角自评后订正三处 + 新增两节**（9 条问题，3 条 P0 → [roadmap](roadmap.md)「阶段 2 设计的面试官视角自评」）：① **§16.4 重写** —— 原写 `event: tool_call` 是**SSE 命名事件**，与现有「`data:` + JSON 单键」机制冲突（📎 源码实测现有 8 种帧一个 `event:` 都没有），`EventSource.onmessage` 收不到命名事件；改为 `{"tool_call": {…}}` 四类单键帧。② **§16.2 每个终止条件补「由哪一步实现」列** —— 原 8 条里 `budget_exceeded` / `model_refused` / `awaiting_approval` **无任何子步认领**（孤儿需求），现 #4 交给 15c、#5 #6 明确不做。③ **新增 §16.9**：agent 场景下**四个量必须重定义** —— 上游总预算拆 per-call 120 + **per-run 180**、nginx `proxy_read_timeout` **130 → 200**（否则 130s 断开会被误记成 `cancelled` 而非 `timeout`）、**并发闸门按「每次模型调用」取许可而不是整条 run**（否则吞吐掉 N 倍）、`max_turns` 由时间预算反推而不是写死 10。⚠️ 180 / 200 是**待验证初值，未实测**，依据要等 `15-0` 探针的 p95 |
 | 2026-12-01 | **新增 §16.8「工具集」** + 把中文检索的实测约束写进图：`15a` 两个工具 `search_docs`（`docs/` 5381 行）/ `get_usage`（`llm_calls` 表，**`owner_id` 只能来自鉴权上下文不能来自参数**）；⭐ 核心是一段 **实测数据**：默认 `unicode61` 分词器对中文**零命中**（整句一个 token）、`trigram` **只支持 ≥3 字**（`幂等`/`计费` 这类 2 字词零命中）、2 字词必须 `LIKE` 兜底 → 所以 `search_docs` 必须**两条路径**。⚠️ 该失效方式极隐蔽：建表成功、`MATCH` 不报错、只是结果为空（坑 K103）。另：16.1~16.7 的「下一步」依据由[决策 65](decisions.md) 扩为 [65](decisions.md) + [67](decisions.md)（取消独立 RAG 阶段） |
 | 2026-11-30 | **新增 §16「Agent 运行时层（⬜ 未实现 · Step 15 规划形状）」**：先定接缝再写代码。七张图/表 —— 16.1 单次调用 vs 多步任务**全景对比**（核心：多步不是新链路，是**在 `pending` 与 `completed` 之间插了个 loop**）、16.2 run loop **四分支 + 8 条终止条件**（只有 `final` 算成功）、16.3 工具分片拼装**两级 Map**（含「上游拆成 `get_` + `weather`」等 3 个反面证据）、16.4 SSE **四类新事件信封**、16.5 run/step/tool_call **ER 图**（`payload_json` 是「能重放」的前提）、16.6 工具失败**三档回填**、16.7 评测形状（**只评确定性指标 + 必须 `pass^k`**）。⚠️ 本节明确标注规划，完成后按实际产物订正 |
 | 2026-11-21 | **新增 §1.5「请求头全景」**：四类头（凭据 `X-API-Key` / 追踪 `X-Request-ID` / 代理链路 `X-Real-IP`·XFF·Proto / 上游与协议 `Authorization`·`Content-Type`·`Origin`）× 谁写 × 伪造后果 × 代码位置；标注两个反直觉点（`Authorization` 不是我们的鉴权头、`X-Request-ID` 永远不能当凭据）。配套 [决策 57](decisions.md)（ID 的单一真相在 nginx 边界）与 RUNBOOK §7/§11c |
